@@ -191,9 +191,7 @@ function coerce(val, type) {
   return String(val ?? "").slice(0, 20000);
 }
 
-// GET settings — public, but admin-only fields are stripped for non-admins.
-// adminPasswordHash is always stripped (even from admin) — it has no UI use
-// and shouldn't travel over the wire after every page load.
+// GET settings — public, but admin-only fields are stripped for non-admins
 router.get("/", async (req, res) => {
   try {
     const { rows } = await pool.query("SELECT data FROM settings WHERE id = 'main'");
@@ -208,12 +206,6 @@ router.get("/", async (req, res) => {
     res.status(500).json({ error: "خطأ في الخادم" });
   }
 });
-
-// Internal fields stored alongside settings but NOT user-editable through this
-// endpoint. We must preserve them across writes — otherwise an innocent
-// "save settings" click wipes the admin's password hash and silently reverts
-// to the bootstrap hash from .env (locking the admin out).
-const PRESERVED_INTERNAL_FIELDS = ["adminPasswordHash"];
 
 // PUT update settings (admin) — whitelist keys with typed coercion
 router.put("/", requireAdmin, async (req, res) => {

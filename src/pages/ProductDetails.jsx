@@ -80,24 +80,12 @@ export default function ProductDetails() {
         || prodDesc(found)
         || `${displayName} — ${fmtPrice(found.price)}`;
 
-      const prevTitle = document.title;
       document.title = metaTitle;
-      restoreOps.push(() => { document.title = prevTitle; });
-
       const setMeta = (prop, val, isName) => {
         const sel = isName ? `meta[name="${prop}"]` : `meta[property="${prop}"]`;
         let el = document.querySelector(sel);
-        if (el) {
-          const prev = el.content;
-          el.content = val;
-          restoreOps.push(() => { el.content = prev; });
-        } else {
-          el = document.createElement("meta");
-          el[isName ? "name" : "property"] = prop;
-          el.content = val;
-          document.head.appendChild(el);
-          restoreOps.push(() => { el.remove(); });
-        }
+        if (!el) { el = document.createElement("meta"); el[isName ? "name" : "property"] = prop; document.head.appendChild(el); }
+        el.content = val;
       };
       const url = window.location.href;
       setMeta("og:title", metaTitle);

@@ -5,11 +5,6 @@ const { requireAdmin, verifyToken } = require("../middleware/auth");
 // Canonical 05… phone format, the same key the order flow uses to clear a cart.
 const { normalizePhone } = require("../lib/phone");
 const { sendMail, isConfigured } = require("../lib/mailer");
-// Use the SAME normalizer as orders.js so a cart written here is deleted by
-// the order flow on submit. Previously this file had its own version that
-// only stripped non-digits, so '+971585446473' became '971585446473' here
-// while orders.js stored '0585446473' — orphan abandoned-cart row forever.
-const { normalizePhone: normalizePhoneCanonical } = require("../lib/phone");
 
 // Tight per-IP limit on the public POST. The general limiter is 120/min;
 // a single browser legitimately pings this endpoint once every few seconds
