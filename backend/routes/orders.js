@@ -1,12 +1,23 @@
 const router = require("express").Router();
 const rateLimit = require("express-rate-limit");
+const crypto = require("crypto");
 const { pool } = require("../db");
 const { requireAuth, requireAdmin, verifyToken } = require("../middleware/auth");
 const { v4: uuidv4 } = require("uuid");
-const { sendMail, orderConfirmationHTML } = require("../lib/mailer");
-const { notifyAdminOfOrder } = require("../lib/notifyAdmin");
+const { sendOrderNotifications, sendStatusUpdate, sendInvoice } = require("../lib/orderNotify");
+const { explainError } = require("../lib/mailer");
+const referrals = require("../lib/referrals");
+const stripe = require("../lib/stripe");
 const { normalizePhone, isValidPhone } = require("../lib/phone");
-const { parseZones, computeShipping } = require("../lib/shipping");
+const { parseZones } = require("../lib/shipping");
+const { computeTotals } = require("../lib/pricing");
+const { sanitizeLocation } = require("../lib/location");
+const { lockOpenShare, ownerView } = require("../lib/sharedCart");
+const { unitPriceWithOptions } = require("../lib/variantPrice");
+const {
+  findOrderRow, restoreStockForOrder, deductStockForOrder,
+  reverseAccountingForOrder, reapplyAccountingForOrder,
+} = require("../lib/orderLifecycle");
 
 // Per-IP cap on order creation to prevent bot floods (real shoppers rarely place >10 orders/15min)
 const createOrderLimiter = rateLimit({
@@ -80,7 +91,8 @@ router.get("/", requireAuth, async (req, res) => {
       const userPhone = req.user?.id;
       if (!userPhone) return res.status(401).json({ error: "غير مصرح" });
       if (phone && phone !== userPhone) return res.status(403).json({ error: "ممنوع" });
-      whereSql = "WHERE data->'customer'->>'phone' = $1";
+      // Own orders, plus orders paid through a shared cart this shopper created.
+      whereSql = "WHERE (data->'customer'->>'phone' = $1 OR data->>'sharedCartOwnerId' = $1)";
       params.push(userPhone);
     }
 
@@ -88,7 +100,9 @@ router.get("/", requireAuth, async (req, res) => {
       `SELECT data FROM orders ${whereSql} ORDER BY created_at DESC LIMIT $${params.length+1} OFFSET $${params.length+2}`,
       [...params, limit, offset]
     );
-    const items = rows.map((r) => r.data);
+    // A shopper also sees orders paid through her shared carts, without the payer's details.
+    const viewer = req.user?.role === "admin" ? null : req.user?.id;
+    const items = rows.map((r) => ownerView(r.data, viewer));
     if (!paginated) return res.json(items);
 
     const { rows: cRows } = await pool.query(
@@ -101,6 +115,42 @@ router.get("/", requireAuth, async (req, res) => {
     res.status(500).json({ error: "خطأ في الخادم" });
   }
 });
+
+// GET /track/:id?t=token — public, safe subset for the tracking page.
+// No phone, address or email: anyone holding the link can see this.
+const trackLimiter = rateLimit({ windowMs: 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false });
+router.get("/track/:id", trackLimiter, async (req, res) => {
+  try {
+    const row = await findOrderRow(req.params.id);
+    const o = row?.data;
+    const t = String(req.query.t || "");
+    const ok = o?.trackToken && t.length === o.trackToken.length &&
+      crypto.timingSafeEqual(Buffer.from(t), Buffer.from(o.trackToken));
+    if (!ok) return res.status(404).json({ error: "الطلب غير موجود" });
+    res.json(publicTrackView(o));
+  } catch (e) {
+    console.error("GET /orders/track:", e);
+    res.status(500).json({ error: "خطأ في الخادم" });
+  }
+});
+
+function publicTrackView(o) {
+  return {
+    id: o.id,
+    status: o.status,
+    statusHistory: Array.isArray(o.statusHistory) ? o.statusHistory : [{ status: o.status, at: o.createdAt }],
+    createdAt: o.createdAt,
+    trackingNumber: o.trackingNumber || "",
+    trackingUrl: o.trackingUrl || "",
+    deliveryDate: o.deliveryDate || null,
+    deliverySlot: o.deliverySlot || null,
+    city: o.customer?.cityLabel || o.customer?.city || "",
+    firstName: String(o.customer?.name || "").split(/\s+/)[0] || "",
+    items: (o.items || []).map((it) => ({ id: it.id, name: it.name, nameEn: it.nameEn, qty: it.qty, image: it.image, variantSummary: it.variantSummary })),
+    totals: { grandTotal: o.totals?.grandTotal, currency: o.totals?.currency || "AED" },
+    payment: { method: o.payment?.method, status: o.payment?.status },
+  };
+}
 
 // POST create order — supports both authenticated users AND guest checkout
 router.post("/", createOrderLimiter, async (req, res) => {
@@ -144,6 +194,9 @@ router.post("/", createOrderLimiter, async (req, res) => {
       customer.email = email;
     }
 
+    // GPS pin: keep only two numbers in range. Any client-sent mapLink is dropped.
+    customer.location = sanitizeLocation(customer.location);
+
     const orderItems = Array.isArray(req.body.items) ? req.body.items : [];
     if (!orderItems.length) return res.status(400).json({ error: "السلة فارغة" });
     // Hard cap to prevent DoS via massive carts that lock thousands of product rows
@@ -159,7 +212,28 @@ router.post("/", createOrderLimiter, async (req, res) => {
       }
     }
 
+    // Delivery date/slot — validated inside the transaction (needs settings + count).
+    const deliveryDate = req.body.deliveryDate ? String(req.body.deliveryDate).slice(0, 10) : null;
+    const deliverySlot = req.body.deliverySlot ? String(req.body.deliverySlot).slice(0, 40) : null;
+    if ((deliveryDate && !deliverySlot) || (!deliveryDate && deliverySlot)) {
+      return res.status(400).json({ error: "يجب اختيار كلٍ من تاريخ وموعد التوصيل" });
+    }
+    if (deliveryDate && !/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)) {
+      return res.status(400).json({ error: "تاريخ التوصيل غير صالح" });
+    }
+
     await client.query("BEGIN");
+
+    // Shared cart (optional): lock the link, so two payers can't both use it.
+    // Any failure below rolls the whole order back, and the link stays open.
+    let sharedRow = null;
+    if (req.body.sharedToken) {
+      sharedRow = await lockOpenShare(client, req.body.sharedToken);
+      if (!sharedRow) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "رابط السلة غير صالح أو انتهت صلاحيته أو استُخدم" });
+      }
+    }
 
     // Stock check + decrement, and rebuild authoritative item list from DB prices
     const verifiedItems = [];
@@ -187,9 +261,6 @@ router.post("/", createOrderLimiter, async (req, res) => {
         const updated = { ...prod, stock: prod.stock - qty };
         await client.query("UPDATE products SET data = $1 WHERE id = $2", [updated, pid]);
       }
-      const price = Number(prod.price) || 0;
-      computedSubtotal += price * qty;
-
       // Validate variantSummary against the product's variant schema
       const rawVariants = Array.isArray(it.variantSummary) ? it.variantSummary : [];
       const productVariants = Array.isArray(prod.variants) ? prod.variants : [];
@@ -214,6 +285,10 @@ router.post("/", createOrderLimiter, async (req, res) => {
         }
         verifiedVariants.push({ group: grp.name, value: opt.label, hex: opt.hex });
       }
+
+      // Unit price = product price + the chosen options' extra price (computed on the server only).
+      const price = unitPriceWithOptions(prod, verifiedVariants);
+      computedSubtotal += price * qty;
 
       verifiedItems.push({
         id: pid,
@@ -293,15 +368,8 @@ router.post("/", createOrderLimiter, async (req, res) => {
       );
     }
 
-    // ── Loyalty points (server-validated, debited from user row in same transaction) ──
+    // ── Customer row (locked) for points redemption + earning ──
     const wantRedeem = req.body?.redeemPoints === true || req.body?.redeemPoints === "true";
-    const pointsEnabled = settings.pointsEnabled !== false;
-    const pointsPerAED      = Number(settings.pointsPerAED)      || 1;
-    const pointsRedeemRate  = Number(settings.pointsRedeemRate)  || 100;
-    const pointsRedeemValue = Number(settings.pointsRedeemValue) || 10;
-
-    let pointsDiscount = 0;
-    let pointsRedeemed = 0;
     let userRow = null;
     let userId = null;
     if (user && user.role !== "admin") {
@@ -313,56 +381,16 @@ router.post("/", createOrderLimiter, async (req, res) => {
       userRow = uRows[0]?.data || null;
     }
 
-    if (pointsEnabled && wantRedeem && userRow && pointsRedeemRate > 0 && pointsRedeemValue > 0) {
-      const balance = Number(userRow.points) || 0;
-      const subtotalAfterCoupon = Math.max(0, subtotal - couponDiscount - bundleDiscount);
-      // Sets the user actually has the balance for
-      const setsAvailable = Math.floor(balance / pointsRedeemRate);
-      // Sets that would fit under the cart cap (round DOWN — never give more
-      // discount than the remaining order value, even by a fraction of a set)
-      const setsCapped = Math.floor(subtotalAfterCoupon / pointsRedeemValue);
-      const setsUsed   = Math.min(setsAvailable, setsCapped);
-      if (setsUsed > 0) {
-        pointsRedeemed = setsUsed * pointsRedeemRate;
-        pointsDiscount = round2(setsUsed * pointsRedeemValue);
-      }
-    }
-
-    // ── Shipping (server-computed from zones + customer city) ──
+    // ── Points, shipping, VAT, totals — lib/pricing.js (the cart uses the same function) ──
     const zones = parseZones(settings.shippingZones);
     const totalWeightKg = verifiedItems.reduce((s, it) => s + (Number(it.weight) || 0) * it.qty, 0);
-    const subtotalAfterDiscounts = Math.max(0, subtotal - couponDiscount - bundleDiscount - pointsDiscount);
-    const ship = computeShipping({
-      zones,
-      emirate: customer.city,
-      subtotal: subtotalAfterDiscounts,
-      weightKg: totalWeightKg,
-      fallbackFee: Number(settings.shippingFee) || 15,
-      fallbackFreeOver: Number(settings.freeShipThreshold) || 200,
+    const totals = computeTotals({
+      subtotal, couponDiscount, bundleDiscount, settings,
+      pointsBalance: userRow ? Number(userRow.points) || 0 : 0,
+      wantRedeem, zones, emirate: customer.city, weightKg: totalWeightKg,
     });
-    const shippingFee = ship.fee;
-
-    // ── VAT (server-computed) ──
-    const vatEnabled  = settings.vatEnabled !== false;
-    const vatPercent  = Number(settings.vatPercent) || 0;
-    const vatIncluded = settings.vatIncluded !== false;
-    let vatAmount = 0;
-    if (vatEnabled && vatPercent > 0) {
-      // VAT is calculated on the goods value after discounts (not on shipping)
-      if (vatIncluded) {
-        // Price already includes VAT — back it out for reporting
-        vatAmount = round2(subtotalAfterDiscounts - subtotalAfterDiscounts / (1 + vatPercent / 100));
-      } else {
-        vatAmount = round2(subtotalAfterDiscounts * (vatPercent / 100));
-      }
-    }
-
-    // ── Grand total ──
-    // If VAT is "included", prices already had VAT, so don't add it again.
-    const goodsTotal = vatEnabled && !vatIncluded
-      ? round2(subtotalAfterDiscounts + vatAmount)
-      : subtotalAfterDiscounts;
-    const grandTotal = round2(goodsTotal + shippingFee);
+    const { pointsDiscount, pointsRedeemed, shippingFee, vatEnabled, vatPercent, vatIncluded, vatAmount, grandTotal, earned } = totals;
+    const ship = { zoneName: totals.zoneName };
 
     // Minimum order check
     const minOrder = Number(settings.minOrderAmount) || 0;
@@ -370,9 +398,6 @@ router.post("/", createOrderLimiter, async (req, res) => {
       await client.query("ROLLBACK");
       return res.status(400).json({ error: `الحد الأدنى للطلب: ${minOrder}` });
     }
-
-    // Earned points are based on the actual amount the customer pays (excluding shipping)
-    const earned = pointsEnabled ? Math.floor(goodsTotal * pointsPerAED) : 0;
 
     // Apply points debit + earn credit to user row in this same transaction
     if (userRow) {
@@ -400,14 +425,59 @@ router.post("/", createOrderLimiter, async (req, res) => {
       currency: "AED",
     };
 
-    // Sanitize accepted payment method — never trust raw client value
-    const allowedPay = new Set(["cash", "bank"]);
+    // Sanitize accepted payment method — never trust raw client value.
+    // "card" is accepted only when Stripe keys are configured on the server.
+    // Cash and bank transfer can each be switched off from Settings → Payments.
+    const allowedPay = new Set([
+      ...(settings.cashEnabled !== false ? ["cash"] : []),
+      ...(settings.bankEnabled !== false ? ["bank"] : []),
+      ...(stripe.isEnabled() ? ["card"] : []),
+    ]);
     const payIn = req.body.payment || {};
+    if (!allowedPay.has(payIn.method)) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: payIn.method === "card" ? "الدفع بالبطاقة غير متاح حالياً" : "طريقة الدفع هاي متوقفة حالياً" });
+    }
+    const method = payIn.method;
+    const PAY_STATUS = { cash: "COD_PENDING", bank: "BANK_PENDING", card: "CARD_PENDING" };
     const payment = {
-      method: allowedPay.has(payIn.method) ? payIn.method : "cash",
-      transferRef: payIn.method === "bank" ? String(payIn.transferRef || "").slice(0, 200) : "",
-      status: payIn.method === "bank" ? "BANK_PENDING" : "COD_PENDING",
+      method,
+      transferRef: method === "bank" ? String(payIn.transferRef || "").slice(0, 200) : "",
+      status: PAY_STATUS[method],
+      // Secret for the public payment endpoints — order ids are guessable.
+      ...(method === "card" ? { token: crypto.randomUUID() } : {}),
     };
+
+    // Validate delivery slot (only after settings load — we already have it above)
+    let validDate = null, validSlot = null;
+    if (deliveryDate && deliverySlot) {
+      if (!settings.deliverySlotsEnabled) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "خدمة اختيار الموعد غير متاحة حالياً" });
+      }
+      let slotsList = [];
+      try { slotsList = typeof settings.deliverySlots === "string" ? JSON.parse(settings.deliverySlots) : (settings.deliverySlots || []); }
+      catch { slotsList = []; }
+      const picked = slotsList.find(s => s?.label === deliverySlot);
+      if (!picked) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "موعد التوصيل غير متاح" });
+      }
+      // Capacity check — inside the transaction so concurrent orders are serialized
+      const { rows: cRows } = await client.query(
+        `SELECT COUNT(*)::int AS n FROM orders
+          WHERE data->>'deliveryDate' = $1 AND data->>'deliverySlot' = $2`,
+        [deliveryDate, deliverySlot]
+      );
+      const booked = cRows[0]?.n || 0;
+      const max = Number(picked.maxOrdersPerDay) || 999;
+      if (booked >= max) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ error: `موعد "${deliverySlot}" ممتلئ، اختر وقتاً آخر` });
+      }
+      validDate = deliveryDate;
+      validSlot = deliverySlot;
+    }
 
     const order = {
       id,
@@ -418,39 +488,35 @@ router.post("/", createOrderLimiter, async (req, res) => {
       payment,
       loyaltyPoints: { earned, redeemed: pointsRedeemed },
       status: "NEW",
+      statusHistory: [{ status: "NEW", at: new Date().toISOString() }],
+      // Secret for the public tracking page (/track/:id?t=…) — ids are guessable
+      trackToken: crypto.randomBytes(12).toString("base64url"),
       isGuest: !user,
+      // Set when paid through a shared cart: the cart owner sees this order in her history.
+      ...(sharedRow ? { sharedCartOwnerId: sharedRow.data.ownerId } : {}),
+      deliveryDate: validDate,
+      deliverySlot: validSlot,
       createdAt: new Date().toISOString(),
     };
     await client.query("INSERT INTO orders (id, data) VALUES ($1, $2)", [id, order]);
+    if (sharedRow) {
+      await client.query(
+        "UPDATE shared_carts SET data = $2, updated_at = NOW() WHERE id = $1",
+        [sharedRow.id, { ...sharedRow.data, orderId: id, orderedAt: new Date().toISOString() }]
+      );
+    }
     await client.query("COMMIT");
 
-    // Clear any abandoned-cart record for this customer (fire-and-forget)
-    if (customer.phone) {
-      pool.query("DELETE FROM abandoned_carts WHERE id = $1", [customer.phone]).catch(() => {});
+    // Clear the abandoned-cart record for this customer (fire-and-forget). Carts are keyed by
+    // the canonical 05… phone, so normalize first. A logged-in shopper's phone is their token id.
+    const cartKey = normalizePhone(customer.phone);
+    if (cartKey) {
+      pool.query("DELETE FROM abandoned_carts WHERE id = $1", [cartKey]).catch(() => {});
     }
 
-    // 📢 إشعار الأدمن بأي طلب جديد (webhook / WhatsApp / Telegram) — fire & forget
-    notifyAdminOfOrder(order).catch((e) => console.error("notifyAdmin:", e.message));
-
-    // Customer confirmation email (fire-and-forget).
-    if (customer.email) {
-      (async () => {
-        try {
-          const { rows: sRows } = await pool.query(
-            "SELECT data FROM settings WHERE id = 'main'"
-          );
-          const storeName = sRows[0]?.data?.storeName || "كشخة";
-          const html = orderConfirmationHTML(order, storeName);
-          sendMail({
-            to: customer.email,
-            subject: `✅ تأكيد طلبك ${order.id} — ${storeName}`,
-            html,
-          }).catch(() => {});
-        } catch (err) {
-          console.error("order email dispatch:", err.message);
-        }
-      })();
-    }
+    // 📢 إشعار الأدمن + إيميل الزبون. طلبات البطاقة بتستنى تأكيد الدفع
+    // (routes/payments.js webhook) قبل ما نبعت أي إشعار.
+    if (payment.method !== "card") sendOrderNotifications(order);
 
     res.json(order);
   } catch (e) {
@@ -462,170 +528,54 @@ router.post("/", createOrderLimiter, async (req, res) => {
   }
 });
 
-// Helper: find order row by either id column or data->>'id' (handles legacy rows).
-// Pass `lock: true` from inside a transaction (PUT/DELETE) so concurrent
-// cancellations serialize on this row — without the lock, two simultaneous
-// cancel requests both see status=NEW, both decrement coupon.uses by 1, and
-// both refund the user's points, double-crediting.
-async function findOrderRow(id, client = pool, { lock = false } = {}) {
-  const suffix = lock ? " FOR UPDATE" : "";
-  let { rows } = await client.query(`SELECT id, data FROM orders WHERE id = $1${suffix}`, [id]);
-  if (rows.length) return rows[0];
-  const r = await client.query(`SELECT id, data FROM orders WHERE data->>'id' = $1${suffix}`, [id]);
-  return r.rows[0] || null;
-}
-
-/**
- * يرجّع مخزون كل منتجات الطلب (عند الإلغاء أو الحذف).
- * idempotent: لو المخزون مرجوع مسبقاً ما بيرجع مرتين.
- */
-async function restoreStockForOrder(client, order) {
-  if (order.stockRestored) return order;
-  for (const it of (order.items || [])) {
-    const pid = String(it.id || "");
-    const qty = Number(it.qty) || 0;
-    if (!pid || qty < 1) continue;
-    const { rows } = await client.query(
-      "SELECT data FROM products WHERE id = $1 FOR UPDATE",
-      [pid]
-    );
-    if (!rows.length) continue; // المنتج اتحذف — تخطّاه
-    const prod = rows[0].data;
-    if (Number.isFinite(prod.stock)) {
-      const updated = { ...prod, stock: prod.stock + qty };
-      await client.query("UPDATE products SET data = $1 WHERE id = $2", [updated, pid]);
+// POST mark an online (card) order as paid by hand (admin) — after the owner
+// receives the money through the payment link sent on WhatsApp.
+router.post("/:id/mark-paid", requireAdmin, async (req, res) => {
+  const client = await pool.connect();
+  let updated = null;
+  try {
+    await client.query("BEGIN");
+    const row = await findOrderRow(req.params.id, client, { lock: true });
+    if (!row) { await client.query("ROLLBACK"); return res.status(404).json({ error: "الطلب غير موجود" }); }
+    const o = row.data;
+    if (o.payment?.method !== "card") {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "هذا الطلب مو دفع أونلاين" });
     }
-  }
-  return { ...order, stockRestored: true };
-}
-
-/**
- * يخصم المخزون (عند الرجوع من حالة CANCELED لأي حالة نشطة).
- */
-async function deductStockForOrder(client, order) {
-  if (!order.stockRestored) return order; // المخزون لسا مخصوم
-  for (const it of (order.items || [])) {
-    const pid = String(it.id || "");
-    const qty = Number(it.qty) || 0;
-    if (!pid || qty < 1) continue;
-    const { rows } = await client.query(
-      "SELECT data FROM products WHERE id = $1 FOR UPDATE",
-      [pid]
-    );
-    if (!rows.length) continue;
-    const prod = rows[0].data;
-    if (Number.isFinite(prod.stock)) {
-      const newStock = Math.max(0, prod.stock - qty);
-      const updated = { ...prod, stock: newStock };
-      await client.query("UPDATE products SET data = $1 WHERE id = $2", [updated, pid]);
+    if (o.payment?.status === "PAID") {
+      await client.query("ROLLBACK");
+      return res.json(o); // already paid — nothing to do
     }
-  }
-  const { stockRestored, ...rest } = order;
-  return rest;
-}
-
-/**
- * Refund the coupon use + reverse the loyalty points (give back redeemed,
- * take back earned) when an order is canceled. Idempotent via the
- * `accountingReversed` flag so double-cancellation can't double-refund.
- */
-async function reverseAccountingForOrder(client, order) {
-  if (order.accountingReversed) return order;
-
-  // Coupon — decrement uses count
-  const couponCode = order.totals?.couponCode;
-  if (couponCode) {
-    const { rows: cRows } = await client.query(
-      "SELECT data FROM coupons WHERE id = $1 FOR UPDATE",
-      [couponCode]
-    );
-    if (cRows.length) {
-      const c = cRows[0].data;
-      const newUses = Math.max(0, (Number(c.uses) || 0) - 1);
-      await client.query(
-        "UPDATE coupons SET data = $1 WHERE id = $2",
-        [{ ...c, uses: newUses }, couponCode]
-      );
+    if (o.status === "CANCELED") {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ error: "الطلب ملغي، ما ينفع يتعلّم مدفوع" });
     }
+    updated = {
+      ...o,
+      payment: {
+        ...o.payment,
+        status: "PAID",
+        paidAt: new Date().toISOString(),
+        paidBy: "manual",
+        amountPaid: Number(o.totals?.grandTotal) || 0,
+      },
+    };
+    await client.query("UPDATE orders SET data = $1 WHERE id = $2", [updated, row.id]);
+    await client.query("COMMIT");
+  } catch (e) {
+    try { await client.query("ROLLBACK"); } catch {}
+    console.error("POST /orders/mark-paid:", e);
+    return res.status(500).json({ error: "خطأ في الخادم" });
+  } finally {
+    client.release();
   }
-
-  // Loyalty points — only reverse for registered users (guests have no account)
-  const phone = order.customer?.phone;
-  const earned = Number(order.loyaltyPoints?.earned)   || 0;
-  const redeemed = Number(order.loyaltyPoints?.redeemed) || 0;
-  if (!order.isGuest && phone && (earned > 0 || redeemed > 0)) {
-    const { rows: uRows } = await client.query(
-      "SELECT data FROM users WHERE id = $1 FOR UPDATE",
-      [phone]
-    );
-    if (uRows.length) {
-      const u = uRows[0].data;
-      // Reverse: subtract earned, add back redeemed (clamp at 0)
-      const newPoints = Math.max(0, (Number(u.points) || 0) - earned + redeemed);
-      await client.query(
-        "UPDATE users SET data = $1 WHERE id = $2",
-        [{ ...u, points: newPoints }, phone]
-      );
-    }
-  }
-
-  return { ...order, accountingReversed: true };
-}
-
-/**
- * Re-apply coupon use + loyalty points when a canceled order is reactivated.
- * Throws if the coupon is now exhausted or the user no longer has enough
- * points — caller should ROLLBACK.
- */
-async function reapplyAccountingForOrder(client, order) {
-  if (!order.accountingReversed) return order;
-
-  // Coupon — re-validate (still active, still has capacity) before re-incrementing
-  const couponCode = order.totals?.couponCode;
-  if (couponCode) {
-    const { rows: cRows } = await client.query(
-      "SELECT data FROM coupons WHERE id = $1 FOR UPDATE",
-      [couponCode]
-    );
-    if (cRows.length) {
-      const c = cRows[0].data;
-      if (c.active === false) throw new Error("الكوبون لم يعد نشطاً");
-      if (c.expiry && Date.now() > new Date(c.expiry).getTime()) throw new Error("الكوبون منتهي الصلاحية");
-      if (c.maxUses && (Number(c.uses) || 0) >= c.maxUses) throw new Error("الكوبون استُنفد");
-      await client.query(
-        "UPDATE coupons SET data = $1 WHERE id = $2",
-        [{ ...c, uses: (Number(c.uses) || 0) + 1 }, couponCode]
-      );
-    }
-  }
-
-  // Loyalty points — re-deduct redeemed, re-credit earned
-  const phone = order.customer?.phone;
-  const earned = Number(order.loyaltyPoints?.earned)   || 0;
-  const redeemed = Number(order.loyaltyPoints?.redeemed) || 0;
-  if (!order.isGuest && phone && (earned > 0 || redeemed > 0)) {
-    const { rows: uRows } = await client.query(
-      "SELECT data FROM users WHERE id = $1 FOR UPDATE",
-      [phone]
-    );
-    if (uRows.length) {
-      const u = uRows[0].data;
-      const balance = Number(u.points) || 0;
-      if (balance < redeemed) throw new Error("رصيد النقاط لم يعد كافياً لإعادة تفعيل الطلب");
-      const newPoints = Math.max(0, balance - redeemed) + earned;
-      await client.query(
-        "UPDATE users SET data = $1 WHERE id = $2",
-        [{ ...u, points: newPoints }, phone]
-      );
-    }
-  }
-
-  const { accountingReversed, ...rest } = order;
-  return rest;
-}
+  // Card orders skip notifications at creation — send them now that the money is in.
+  sendOrderNotifications(updated);
+  res.json(updated);
+});
 
 // PUT update order status (admin) — whitelist allowed fields + auto-restore stock
-const ORDER_UPDATABLE = ["status", "note", "trackingNumber", "paymentStatus"];
+const ORDER_UPDATABLE = ["status", "note", "trackingNumber", "trackingUrl", "paymentStatus"];
 router.put("/:id", requireAdmin, async (req, res) => {
   const client = await pool.connect();
   try {
@@ -638,7 +588,19 @@ router.put("/:id", requireAdmin, async (req, res) => {
       if (k in req.body) patch[k] = req.body[k];
     }
 
+    if ("trackingUrl" in patch) {
+      const u = String(patch.trackingUrl || "").trim().slice(0, 500);
+      patch.trackingUrl = /^https?:\/\//i.test(u) ? u : ""; // only real links reach the public page
+    }
+
     let updated = { ...row.data, ...patch };
+    const statusChanged = patch.status && patch.status !== row.data.status;
+    if (statusChanged) {
+      const hist = Array.isArray(row.data.statusHistory) ? row.data.statusHistory : [{ status: row.data.status, at: row.data.createdAt }];
+      updated.statusHistory = [...hist, { status: patch.status, at: new Date().toISOString() }].slice(-30);
+    }
+    // Older orders have no tracking token yet — give them one on first edit
+    if (!updated.trackToken) updated.trackToken = crypto.randomBytes(12).toString("base64url");
 
     // 📦 إدارة المخزون + المحاسبة (الكوبون والنقاط) حسب تغيير الحالة
     const oldStatus = row.data.status;
@@ -653,8 +615,15 @@ router.put("/:id", requireAdmin, async (req, res) => {
       updated = await reapplyAccountingForOrder(client, updated);
     }
 
+    // First delivered order of an invited friend → both get referral points
+    if (statusChanged && newStatus === "DELIVERED") {
+      const { rows: st } = await client.query("SELECT data FROM settings WHERE id = 'main'");
+      if (await referrals.rewardOnDelivery(client, updated, st[0]?.data || {})) updated.referralPaid = true;
+    }
+
     await client.query("UPDATE orders SET data = $1 WHERE id = $2", [updated, row.id]);
     await client.query("COMMIT");
+    if (statusChanged) sendStatusUpdate(updated); // customer email, fire-and-forget
     res.json(updated);
   } catch (e) {
     try { await client.query("ROLLBACK"); } catch {}
@@ -662,6 +631,25 @@ router.put("/:id", requireAdmin, async (req, res) => {
     res.status(500).json({ error: "خطأ في الخادم" });
   } finally {
     client.release();
+  }
+});
+
+// POST email the invoice (admin) — to the customer, or to another address
+router.post("/:id/send-invoice", requireAdmin, async (req, res) => {
+  try {
+    const row = await findOrderRow(req.params.id);
+    if (!row) return res.status(404).json({ error: "الطلب غير موجود" });
+    const to = String(req.body?.to || row.data.customer?.email || "").trim();
+    if (!EMAIL_RE.test(to)) return res.status(400).json({ error: "ما في إيميل للزبون. اكتب إيميل." });
+    const r = await sendInvoice(row.data, to);
+    if (r.skipped) return res.status(400).json({ error: "اضبط حساب الإيميل من الإعدادات ← الإيميل" });
+    if (!r.ok) return res.status(502).json({ error: explainError(r.error) });
+    await pool.query("UPDATE orders SET data = data || $1::jsonb WHERE id = $2",
+      [{ invoiceSentAt: new Date().toISOString(), invoiceSentTo: to }, row.id]);
+    res.json({ ok: true, sentTo: to });
+  } catch (e) {
+    console.error("POST /orders/:id/send-invoice:", e);
+    res.status(500).json({ error: "خطأ في الخادم" });
   }
 });
 
@@ -692,3 +680,5 @@ router.delete("/:id", requireAdmin, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.evaluateCoupon = evaluateCoupon; // for tests
+module.exports.publicTrackView = publicTrackView;

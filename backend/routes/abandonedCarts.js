@@ -1,7 +1,9 @@
 const router = require("express").Router();
 const rateLimit = require("express-rate-limit");
 const { pool } = require("../db");
-const { requireAdmin } = require("../middleware/auth");
+const { requireAdmin, verifyToken } = require("../middleware/auth");
+// Canonical 05… phone format, the same key the order flow uses to clear a cart.
+const { normalizePhone } = require("../lib/phone");
 const { sendMail, isConfigured } = require("../lib/mailer");
 
 // Tight per-IP limit on the public POST. The general limiter is 120/min;
@@ -15,11 +17,16 @@ const publicWriteLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// Phone normalization — must match the order-creation flow which deletes by
-// normalized phone (orders.js:429). Without this, '0585446473' and
-// '+971585446473' create two stranded rows for the same customer.
-function normalizePhone(s) {
-  return String(s || "").replace(/\D/g, "");
+// Normalized phone of a logged-in shopper (role "user"), or null for guests.
+function viewerPhoneFrom(req) {
+  const h = req.headers.authorization;
+  if (!h?.startsWith("Bearer ")) return null;
+  try {
+    const u = verifyToken(h.slice(7));
+    return u?.role === "user" ? normalizePhone(u.id) : null;
+  } catch {
+    return null;
+  }
 }
 
 // Only http(s) URLs are allowed for cart item images. Without this guard a
@@ -96,21 +103,18 @@ function escapeHtml(s) {
     .replace(/"/g, "&quot;");
 }
 
-// Upsert abandoned cart (public — pinged by the checkout form as the user types).
-// Validation is strict: anyone can call this without auth, so cart poisoning
-// (writing garbage or phishing image URLs to another customer's row) and PII
-// enumeration (probing whether a phone exists) are the threats we mitigate.
+// Upsert abandoned cart. Only logged-in shoppers are saved. The row key is the
+// account's own phone (from the token), not the phone typed in the form, so a
+// shopper can only ever write their own cart. Guests get 401 and nothing is stored.
 const MAX_ITEMS = 50;
 const MAX_NAME_LEN = 200;
 router.post("/", publicWriteLimiter, async (req, res) => {
   try {
-    const { id, customer, items, subtotal } = req.body || {};
-    const phone = normalizePhone(id);
-    // Phone-only keys, length 7–15 digits (E.164 max). Rejecting non-phone keys
-    // also blocks abuse where an attacker writes random fingerprints to bloat the table.
+    const phone = viewerPhoneFrom(req);
     if (!phone || phone.length < 7 || phone.length > 15) {
-      return res.status(400).json({ error: "رقم غير صالح" });
+      return res.status(401).json({ error: "سجّل دخولك لحفظ السلة" });
     }
+    const { customer, items, subtotal } = req.body || {};
     if (!Array.isArray(items) || items.length === 0 || items.length > MAX_ITEMS) {
       return res.status(400).json({ error: "بيانات ناقصة" });
     }
@@ -124,9 +128,10 @@ router.post("/", publicWriteLimiter, async (req, res) => {
     const c = customer || {};
     const data = {
       id: phone,
+      registered: true,
       customer: {
         name: clampString(c.name, 100),
-        phone,
+        phone: normalizePhone(c.phone) || phone,
         email: clampString(c.email, 200),
         city: clampString(c.city, 50),
         address: clampString(c.address, 300),
@@ -157,7 +162,8 @@ router.get("/", requireAdmin, async (req, res) => {
     const { rows } = await pool.query(
       "SELECT data FROM abandoned_carts ORDER BY updated_at DESC"
     );
-    res.json(rows.map((r) => r.data));
+    // Older rows may still carry an owner-token hash from the removed guest flow; never send it out.
+    res.json(rows.map((r) => { const { ownerHash, ...rest } = r.data || {}; return rest; }));
   } catch (e) {
     console.error("GET /abandoned-carts:", e);
     res.status(500).json({ error: "خطأ في الخادم" });
@@ -178,12 +184,14 @@ router.delete("/admin/:id", requireAdmin, async (req, res) => {
 // Admin: send reminder email to a specific abandoned cart
 router.post("/admin/:id/remind", requireAdmin, async (req, res) => {
   try {
-    if (!isConfigured()) {
-      return res.status(503).json({ error: "SMTP غير مُعدّ — أضف متغيرات البيئة" });
+    if (!(await isConfigured())) {
+      return res.status(503).json({ error: "اضبط حساب الإيميل من الإعدادات ← الإيميل" });
     }
     const { rows } = await pool.query("SELECT data FROM abandoned_carts WHERE id = $1", [req.params.id]);
     if (!rows.length) return res.status(404).json({ error: "السلة غير موجودة" });
     const cart = rows[0].data;
+    // Guest rows were saved without the shopper's consent, so they never get a reminder.
+    if (!cart.registered) return res.status(400).json({ error: "هذي سلة زائر، ما نرسل لها تذكير" });
     const email = cart.customer?.email;
     if (!email) return res.status(400).json({ error: "لا يوجد بريد إلكتروني لهذا العميل" });
 
@@ -196,7 +204,7 @@ router.post("/admin/:id/remind", requireAdmin, async (req, res) => {
       subject: `🛒 سلتك بانتظارك في ${storeName}`,
       html: reminderHTML(cart, storeName, storeUrl),
     });
-    if (result.skipped) return res.status(503).json({ error: "SMTP غير مُعدّ" });
+    if (result.skipped) return res.status(503).json({ error: "اضبط حساب الإيميل من الإعدادات ← الإيميل" });
     if (result.ok === false) return res.status(502).json({ error: result.error || "فشل الإرسال" });
 
     // Mark last reminder time
@@ -213,8 +221,8 @@ router.post("/admin/:id/remind", requireAdmin, async (req, res) => {
 // Admin: bulk send reminders to all abandoned carts that have email
 router.post("/admin/remind-all", requireAdmin, async (req, res) => {
   try {
-    if (!isConfigured()) {
-      return res.status(503).json({ error: "SMTP غير مُعدّ — أضف متغيرات البيئة" });
+    if (!(await isConfigured())) {
+      return res.status(503).json({ error: "اضبط حساب الإيميل من الإعدادات ← الإيميل" });
     }
     const { rows } = await pool.query("SELECT id, data FROM abandoned_carts ORDER BY updated_at DESC");
     const settingsQ = await pool.query("SELECT data FROM settings WHERE id = 'main'");
@@ -224,13 +232,21 @@ router.post("/admin/remind-all", requireAdmin, async (req, res) => {
     const now = Date.now();
 
     let sent = 0, skipped = 0, failed = 0;
+    const emailed = new Set();
     const errors = [];
     for (const r of rows) {
       const cart = r.data || {};
+      // Only carts saved by a logged-in shopper are emailed. Older guest rows were saved without consent.
+      if (!cart.registered) { skipped++; continue; }
       const email = cart.customer?.email;
       if (!email) { skipped++; continue; }
       const updatedAt = cart.updatedAt ? new Date(cart.updatedAt).getTime() : 0;
       if (updatedAt && (now - updatedAt) / 3600000 > maxAgeHours) { skipped++; continue; }
+      // One reminder per address per run. Anyone can add rows, so this stops
+      // one address from being emailed many times.
+      const addrKey = String(email).trim().toLowerCase();
+      if (emailed.has(addrKey)) { skipped++; continue; }
+      emailed.add(addrKey);
 
       const result = await sendMail({
         to: email,

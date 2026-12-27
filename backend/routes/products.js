@@ -4,6 +4,13 @@ const { requireAdmin, verifyToken } = require("../middleware/auth");
 const { v4: uuidv4 } = require("uuid");
 const { translate } = require("../lib/translate");
 
+// رابط الدفع اختياري، لكن إذا انكتب لازم يكون https صالح (يمنع javascript: وغيره)
+function isBadPaymentLink(v) {
+  if (v === undefined || v === null || v === "") return false;
+  if (typeof v !== "string") return true;
+  try { return new URL(v.trim()).protocol !== "https:"; } catch { return true; }
+}
+
 function isAdminRequest(req) {
   const header = req.headers.authorization;
   if (!header?.startsWith("Bearer ")) return false;
@@ -54,6 +61,102 @@ router.get("/", async (req, res) => {
     });
   } catch (e) {
     console.error("GET /products:", e);
+    res.status(500).json({ error: "خطأ في الخادم" });
+  }
+});
+
+// GET /products/also-bought?ids=a,b&limit=8
+// "Customers who bought this also bought…" — products that appear in the same
+// (non-canceled) orders as any of the given ids, most frequent first.
+// Returns ids only; the page already has the product list. Cached 10 min.
+const alsoCache = new Map();
+const ALSO_TTL = 10 * 60 * 1000;
+router.get("/also-bought", async (req, res) => {
+  try {
+    const ids = String(req.query.ids || "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 20);
+    const limit = Math.min(12, Math.max(1, parseInt(req.query.limit) || 8));
+    if (!ids.length) return res.json([]);
+    const key = [...ids].sort().join(",") + "|" + limit;
+    const hit = alsoCache.get(key);
+    if (hit && Date.now() - hit.at < ALSO_TTL) return res.json(hit.ids);
+
+    const { rows } = await pool.query(
+      `SELECT b->>'id' AS id, COUNT(DISTINCT o.id)::int AS n
+         FROM orders o
+         CROSS JOIN LATERAL jsonb_array_elements(o.data->'items') a
+         CROSS JOIN LATERAL jsonb_array_elements(o.data->'items') b
+        WHERE a->>'id' = ANY($1::text[])
+          AND NOT (b->>'id' = ANY($1::text[]))
+          AND COALESCE(o.data->>'status', '') <> 'CANCELED'
+        GROUP BY b->>'id'
+        ORDER BY n DESC
+        LIMIT $2`,
+      [ids, limit]
+    );
+    const out = rows.map((r) => r.id);
+    if (alsoCache.size > 500) alsoCache.clear();
+    alsoCache.set(key, { at: Date.now(), ids: out });
+    res.json(out);
+  } catch (e) {
+    console.error("GET /products/also-bought:", e);
+    res.status(500).json({ error: "خطأ في الخادم" });
+  }
+});
+
+// GET /products/showcase — small-payload endpoint for the home page.
+// Returns at most `limit` featured + `limit` sale products (deduped). Only the
+// columns the home-page cards actually use, so we send a few KB instead of the
+// full catalogue. Non-admins, so no cost/private fields leak.
+router.get("/showcase", async (req, res) => {
+  try {
+    const limit = Math.min(20, Math.max(1, parseInt(req.query.limit) || 12));
+    const { rows } = await pool.query(
+      `SELECT data FROM products
+        WHERE (data->>'hidden') IS DISTINCT FROM 'true'
+          AND (
+               (data->>'featured') = 'true'
+            OR (COALESCE((data->>'oldPrice')::numeric, 0) > COALESCE((data->>'price')::numeric, 0))
+          )
+        ORDER BY (data->>'featured') DESC, created_at DESC
+        LIMIT $1`,
+      [limit * 2]
+    );
+    // Trim to the fields a card renders — image, price, name, badges.
+    const slim = rows.map(r => {
+      const p = stripPrivate(r.data);
+      return {
+        id: p.id,
+        name: p.name,
+        nameEn: p.nameEn,
+        price: p.price,
+        oldPrice: p.oldPrice,
+        currency: p.currency,
+        image: p.image,
+        images: Array.isArray(p.images) ? p.images.slice(0, 1) : undefined,
+        category: p.category,
+        featured: p.featured,
+        badges: p.badges,
+        stock: p.stock,
+        color: p.color,
+        brand: p.brand,
+      };
+    });
+    res.json(slim);
+  } catch (e) {
+    console.error("GET /products/showcase:", e);
+    res.status(500).json({ error: "خطأ في الخادم" });
+  }
+});
+
+// GET /products/:id — one product, for the product page. Much faster than
+// loading the whole catalogue just to show a single item.
+router.get("/:id", async (req, res) => {
+  try {
+    const { rows } = await pool.query("SELECT data FROM products WHERE id = $1", [req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: "المنتج غير موجود" });
+    res.json(isAdminRequest(req) ? rows[0].data : stripPrivate(rows[0].data));
+  } catch (e) {
+    console.error("GET /products/:id:", e);
     res.status(500).json({ error: "خطأ في الخادم" });
   }
 });
@@ -229,6 +332,7 @@ router.post("/", requireAdmin, async (req, res) => {
     if (!product.name) return res.status(400).json({ error: "اسم المنتج مطلوب" });
     const price = Number(product.price);
     if (!Number.isFinite(price) || price < 0) return res.status(400).json({ error: "السعر غير صالح" });
+    if (isBadPaymentLink(product.paymentLink)) return res.status(400).json({ error: "رابط الدفع غير صالح (لازم يبدأ بـ https://)" });
     const id = String(product.id);
     await pool.query(
       "INSERT INTO products (id, data) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET data = $2",
@@ -246,9 +350,19 @@ router.put("/:id", requireAdmin, async (req, res) => {
   try {
     const { rows } = await pool.query("SELECT data FROM products WHERE id = $1", [req.params.id]);
     if (!rows.length) return res.status(404).json({ error: "المنتج غير موجود" });
-    // Preserve original id; merge the rest
-    const updated = { ...rows[0].data, ...req.body, id: rows[0].data.id };
+    if (isBadPaymentLink(req.body?.paymentLink)) return res.status(400).json({ error: "رابط الدفع غير صالح (لازم يبدأ بـ https://)" });
+    const prev = rows[0].data;
+    const updated = { ...prev, ...req.body, id: prev.id };
     await pool.query("UPDATE products SET data = $1 WHERE id = $2", [updated, req.params.id]);
+
+    // Stock crossed from 0 → positive? Fire restock notifications.
+    const prevStock = Number(prev.stock);
+    const newStock = Number(updated.stock);
+    if (Number.isFinite(prevStock) && Number.isFinite(newStock) && prevStock <= 0 && newStock > 0) {
+      const { notifyRestock } = require("./stockAlerts");
+      notifyRestock(String(req.params.id)).catch(e => console.error("notifyRestock:", e.message));
+    }
+
     res.json(updated);
   } catch (e) {
     console.error("PUT /products:", e);

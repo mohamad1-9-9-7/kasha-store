@@ -1,9 +1,12 @@
 // Lightweight error reporter — no external SDKs, no bundle bloat.
-// If VITE_ERROR_WEBHOOK_URL is set (e.g. a Discord/Slack/Make/Zapier webhook),
-// errors are POSTed there. Otherwise they only land in the browser console.
-// Set VITE_ERROR_WEBHOOK_URL=https://discord.com/api/webhooks/... in your env.
+// Errors go to our own backend (POST /api/client-errors), which groups them,
+// shows them in the admin settings and alerts the admin (Telegram or email).
+// Optional: VITE_ERROR_WEBHOOK_URL (Discord/Slack/Make) gets a copy too.
+import { API_URL } from "../api";
 
 const WEBHOOK = import.meta.env.VITE_ERROR_WEBHOOK_URL || "";
+const BACKEND = `${API_URL}/api/client-errors`;
+const sentThisSession = new Set(); // one report per error per page load
 
 let installed = false;
 
@@ -37,6 +40,11 @@ export function reportError(error, extra = {}) {
   const payload = buildPayload(error, extra);
   // Always log locally so devs can see in console
   console.warn("[reportError]", payload);
+  if (import.meta.env.DEV) return; // don't report our own dev-server errors
+  const key = payload.message + payload.stack.split("\n")[1];
+  if (sentThisSession.has(key)) return;
+  sentThisSession.add(key);
+  beacon(BACKEND, JSON.stringify(payload));
   if (!WEBHOOK) return;
   try {
     // sendBeacon survives page unload; falls back to fetch
@@ -47,6 +55,15 @@ export function reportError(error, extra = {}) {
       fetch(WEBHOOK, { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {});
     }
   } catch {/* never let the reporter itself throw */}
+}
+
+function beacon(url, body) {
+  try {
+    // text/plain keeps sendBeacon a "simple" CORS request (no preflight);
+    // the backend parses it as JSON.
+    if (navigator.sendBeacon && navigator.sendBeacon(url, new Blob([body], { type: "text/plain" }))) return;
+    fetch(url, { method: "POST", headers: { "Content-Type": "text/plain" }, body, keepalive: true }).catch(() => {});
+  } catch {/* never throw from the reporter */}
 }
 
 export function installGlobalErrorHandlers() {

@@ -8,8 +8,9 @@ import { uploadToCloudinary, isConfigured as cloudinaryReady } from "../utils/cl
 import { apiFetch } from "../api";
 import { useToast } from "../context/ToastContext";
 import { useCategories } from "../hooks/useCategories";
+import AdminLayout from "../components/AdminLayout";
 
-const CARD = { background: "#fff", borderRadius: 20, border: "1px solid #F1F5F9", boxShadow: shadow.md, padding: "24px" };
+const CARD = { background: "var(--surface)", borderRadius: "var(--radius-lg)", border: "1px solid var(--line)", padding: "24px" };
 
 const HEADERS = [
   "name", "nameEn", "price", "oldPrice", "costPrice", "priceWithoutTax", "category", "brand",
@@ -129,7 +130,7 @@ export default function BulkImport() {
         body: { products: rows },
       });
       setResult(res);
-      toast(`✅ تم: ${res.inserted} جديد، ${res.updated} محدّث، ${res.skipped} متخطّى`, "success");
+      toast(`تم: ${res.inserted} جديد، ${res.updated} محدّث، ${res.skipped} متخطّى`, "success");
     } catch (e) {
       toast("فشل الرفع: " + e.message, "error");
     } finally {
@@ -154,7 +155,7 @@ export default function BulkImport() {
     const arr = Array.from(files || []);
     if (!arr.length) return;
     if (!cloudinaryReady()) {
-      toast("⚠️ Cloudinary غير مُعدّ — أضف المفاتيح في .env.local", "error");
+      toast("Cloudinary غير مُعدّ — أضف المفاتيح في .env.local", "error");
       return;
     }
     const existing = (rows[idx]?.images || "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -165,7 +166,7 @@ export default function BulkImport() {
         uploaded.push(url);
       }
       setRowImages(idx, [...existing, ...uploaded]);
-      toast(`✅ تم رفع ${uploaded.length} صورة للمنتج`, "success");
+      toast(`تم رفع ${uploaded.length} صورة للمنتج`, "success");
     } catch (err) {
       console.error(err);
       toast("فشل رفع بعض الصور", "error");
@@ -183,53 +184,43 @@ export default function BulkImport() {
   };
 
   return (
-    <div style={{ minHeight: "100vh", background: "#F8FAFC", fontFamily: "'Tajawal',sans-serif", direction: "rtl" }}>
-      <nav style={{ background: "#0F172A", borderBottom: "1px solid rgba(255,255,255,.08)", padding: "0 24px", height: 64, display: "flex", alignItems: "center", justifyContent: "space-between", position: "sticky", top: 0, zIndex: 400 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-          <Link to="/admin-dashboard" style={{ background: "rgba(255,255,255,.08)", color: "rgba(255,255,255,.8)", border: "1.5px solid rgba(255,255,255,.12)", borderRadius: 10, padding: "8px 14px", fontWeight: 700, fontSize: 13 }}>← رجوع</Link>
-          <span style={{ fontSize: 18, fontWeight: 900, color: "#fff" }}>📥 استيراد منتجات جماعي</span>
-        </div>
-      </nav>
-
-      <main style={{ maxWidth: 1000, margin: "28px auto", padding: "0 20px", display: "grid", gap: 22 }}>
+    <AdminLayout title="استيراد منتجات" desc="ارفع ملف CSV أو Excel لتضيف منتجات كتير مرة وحدة.">
+      <div style={{ display: "grid", gap: 22 }}>
 
         <div style={CARD}>
-          <h2 style={{ fontSize: 17, fontWeight: 800, color: "#0F172A", marginBottom: 8 }}>📥 استيراد منتجات (CSV / Excel)</h2>
-          <p style={{ fontSize: 13, color: "#64748B", marginBottom: 14, lineHeight: 1.8 }}>
+          <h2 style={{ fontSize: 17, fontWeight: 600, color: "var(--text)", marginBottom: 8 }}>استيراد منتجات (CSV / Excel)</h2>
+          <p style={{ fontSize: 13, color: "var(--text-2)", marginBottom: 14, lineHeight: 1.8 }}>
             ارفع ملف <b>CSV</b> أو <b>Excel (.xlsx)</b>. الحد الأدنى: <b>اسم المنتج</b> و<b>السعر</b>.
             <br />
-            <span style={{ fontSize: 11, color: "#94A3B8" }}>ملاحظة: صيغة <code>.xls</code> القديمة ما عاد مدعومة — حوّل ملفك لـ <code>.xlsx</code> من Excel.</span>
+            <span style={{ fontSize: 11, color: "var(--text-3)" }}>ملاحظة: صيغة <code>.xls</code> القديمة ما عاد مدعومة — حوّل ملفك لـ <code>.xlsx</code> من Excel.</span>
             <br />
-            يدعم تلقائياً ملفات الموردين (أعمدة مثل <code style={{ background: "#F1F5F9", padding: "1px 5px", borderRadius: 4, fontSize: 12 }}>Product Name</code>, <code style={{ background: "#F1F5F9", padding: "1px 5px", borderRadius: 4, fontSize: 12 }}>Vendor Sku</code>, <code style={{ background: "#F1F5F9", padding: "1px 5px", borderRadius: 4, fontSize: 12 }}>Price Without Tax</code>).
+            يدعم تلقائياً ملفات الموردين (أعمدة مثل <code style={{ background: "var(--surface-2)", padding: "1px 5px", borderRadius: 4, fontSize: 12 }}>Product Name</code>, <code style={{ background: "var(--surface-2)", padding: "1px 5px", borderRadius: 4, fontSize: 12 }}>Vendor Sku</code>, <code style={{ background: "var(--surface-2)", padding: "1px 5px", borderRadius: 4, fontSize: 12 }}>Price Without Tax</code>).
           </p>
 
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
-            <button onClick={downloadTemplate} style={{ background: "#EEF2FF", color: "#6366F1", border: "1.5px solid #C7D2FE", borderRadius: 12, padding: "10px 18px", fontWeight: 800, fontSize: 14, cursor: "pointer", fontFamily: "'Tajawal',sans-serif" }}>
-              📄 تحميل قالب CSV
+            <button onClick={downloadTemplate} style={{ background: "var(--tint)", color: "var(--text)", border: "1px solid var(--accent)", borderRadius: "var(--radius)", padding: "10px 18px", fontWeight: 600, fontSize: 14, cursor: "pointer", fontFamily: "var(--font-body)" }}>تحميل قالب CSV
             </button>
 
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, background: "#fff", border: "1.5px dashed #6366F1", borderRadius: 12, padding: "10px 18px", cursor: "pointer", fontWeight: 800, fontSize: 14, color: "#6366F1" }}>
-              📁 اختر ملف (CSV / Excel)
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, background: "var(--surface)", border: "1.5px dashed var(--text)", borderRadius: "var(--radius)", padding: "10px 18px", cursor: "pointer", fontWeight: 600, fontSize: 14, color: "var(--text)" }}>اختر ملف (CSV / Excel)
               <input type="file" accept=".csv,.xlsx,text/csv" onChange={handleFile} style={{ display: "none" }} />
             </label>
-            {file && <span style={{ fontSize: 13, color: "#64748B" }}>{file.name} — {rows.length} صف</span>}
+            {file && <span style={{ fontSize: 13, color: "var(--text-2)" }}>{file.name} — {rows.length} صف</span>}
           </div>
 
-          <div style={{ background: "#FFFBEB", border: "1.5px solid #FCD34D", borderRadius: 14, padding: "14px 16px", marginBottom: 14 }}>
-            <label style={{ display: "block", fontSize: 13, fontWeight: 800, color: "#92400E", marginBottom: 6 }}>
-              📂 القسم اللي رح تتخزن فيه كل المنتجات <span style={{ color: "#DC2626" }}>*</span>
+          <div style={{ background: "var(--warn-bg)", border: "1px solid #FCD34D", borderRadius: "var(--radius-lg)", padding: "14px 16px", marginBottom: 14 }}>
+            <label style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--warn)", marginBottom: 6 }}>القسم اللي رح تتخزن فيه كل المنتجات <span style={{ color: "var(--bad)" }}>*</span>
             </label>
             {existingCatNames.length === 0 ? (
               <>
-                <div style={{ fontSize: 12, color: "#B45309", marginBottom: 6 }}>
-                  ما في أقسام محفوظة. <Link to="/manage-categories" style={{ color: "#B45309", fontWeight: 800, textDecoration: "underline" }}>روح أضف قسم أولاً</Link>.
+                <div style={{ fontSize: 12, color: "var(--warn)", marginBottom: 6 }}>
+                  ما في أقسام محفوظة. <Link to="/manage-categories" style={{ color: "var(--warn)", fontWeight: 600, textDecoration: "underline" }}>روح أضف قسم أولاً</Link>.
                 </div>
               </>
             ) : (
               <select
                 value={targetCategory}
                 onChange={(e) => setTargetCategory(e.target.value)}
-                style={{ ...inputBase, background: "#fff", cursor: "pointer" }}
+                style={{ ...inputBase, background: "var(--surface)", cursor: "pointer" }}
               >
                 <option value="">-- اختر قسم --</option>
                 {existingCatNames.map((n) => (
@@ -237,67 +228,67 @@ export default function BulkImport() {
                 ))}
               </select>
             )}
-            <div style={{ fontSize: 11, color: "#92400E", marginTop: 6, opacity: 0.8 }}>
+            <div style={{ fontSize: 11, color: "var(--warn)", marginTop: 6, opacity: 0.8 }}>
               كل المنتجات بهاد الاستيراد رح تتحط بهاد القسم.
             </div>
           </div>
 
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 16 }}>
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "10px 14px", background: "#F0FDF4", border: "1.5px solid #BBF7D0", borderRadius: 12, cursor: "pointer" }}>
-              <input type="checkbox" checked={translate} onChange={(e) => setTranslate(e.target.checked)} style={{ accentColor: "#16A34A" }} />
-              <span style={{ fontSize: 13, fontWeight: 700, color: "#15803D" }}>🌐 ترجم تلقائياً للعربية</span>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "10px 14px", background: "var(--ok-bg)", border: "1px solid var(--ok)", borderRadius: "var(--radius)", cursor: "pointer" }}>
+              <input type="checkbox" checked={translate} onChange={(e) => setTranslate(e.target.checked)} style={{ accentColor: "var(--ok)" }} />
+              <span style={{ fontSize: 13, fontWeight: 700, color: "var(--ok)" }}>ترجم تلقائياً للعربية</span>
             </label>
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "10px 14px", background: "#FEFCE8", border: "1.5px solid #FDE68A", borderRadius: 12, cursor: "pointer" }}>
-              <input type="checkbox" checked={markFeatured} onChange={(e) => setMarkFeatured(e.target.checked)} style={{ accentColor: "#CA8A04" }} />
-              <span style={{ fontSize: 13, fontWeight: 700, color: "#A16207" }}>⭐ اعرضهم كمنتجات مميزة بالصفحة الرئيسية</span>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "10px 14px", background: "var(--surface-2)", border: "1px solid var(--warn)", borderRadius: "var(--radius)", cursor: "pointer" }}>
+              <input type="checkbox" checked={markFeatured} onChange={(e) => setMarkFeatured(e.target.checked)} style={{ accentColor: "var(--warn)" }} />
+              <span style={{ fontSize: 13, fontWeight: 700, color: "#A16207" }}>اعرضهم كمنتجات مميزة بالصفحة الرئيسية</span>
             </label>
           </div>
 
           {rows.length > 0 && (
             <>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-                <div style={{ fontSize: 14, fontWeight: 800, color: "#0F172A" }}>
-                  📦 المنتجات الجاهزة للحفظ ({rows.length})
+                <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text)" }}>
+                  المنتجات الجاهزة للحفظ ({rows.length})
                 </div>
-                <div style={{ fontSize: 12, color: "#64748B" }}>
-                  💡 اضغط <b>📷 صور</b> لإرفاق صور كل منتج قبل الحفظ
+                <div style={{ fontSize: 12, color: "var(--text-2)" }}>
+                  اضغط <b>صور</b> لإرفاق صور كل منتج قبل الحفظ
                 </div>
               </div>
 
-              <div style={{ maxHeight: 560, overflow: "auto", border: "1px solid #E2E8F0", borderRadius: 12, marginBottom: 16, background: "#F8FAFC", padding: 12, display: "grid", gap: 10 }}>
+              <div style={{ maxHeight: 560, overflow: "auto", border: "1px solid var(--line)", borderRadius: "var(--radius)", marginBottom: 16, background: "var(--bg)", padding: 12, display: "grid", gap: 10 }}>
                 {rows.map((r, i) => {
                   const imgList = String(r.images || "").split(",").map((s) => s.trim()).filter(Boolean);
                   const hasImages = imgList.length > 0;
                   return (
-                    <div key={i} style={{ background: "#fff", border: "1px solid #E2E8F0", borderRadius: 10, padding: "12px 14px", display: "grid", gridTemplateColumns: "auto 1fr auto", gap: 14, alignItems: "center" }}>
-                      <div style={{ minWidth: 30, fontWeight: 800, color: "#94A3B8", fontSize: 13 }}>#{i + 1}</div>
+                    <div key={i} style={{ background: "var(--surface)", border: "1px solid var(--line)", borderRadius: "var(--radius)", padding: "12px 14px", display: "grid", gridTemplateColumns: "auto 1fr auto", gap: 14, alignItems: "center" }}>
+                      <div style={{ minWidth: 30, fontWeight: 600, color: "var(--text-3)", fontSize: 13 }}>#{i + 1}</div>
 
                       <div style={{ minWidth: 0 }}>
                         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 4 }}>
-                          <span style={{ fontWeight: 800, color: "#0F172A", fontSize: 14 }}>
+                          <span style={{ fontWeight: 600, color: "var(--text)", fontSize: 14 }}>
                             {r.nameEn || r.name || "(بدون اسم)"}
                           </span>
                           {r.name && r.nameEn && (
-                            <span style={{ fontSize: 12, color: "#64748B" }}>— {r.name}</span>
+                            <span style={{ fontSize: 12, color: "var(--text-2)" }}>— {r.name}</span>
                           )}
                         </div>
-                        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 11, color: "#64748B" }}>
+                        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 11, color: "var(--text-2)" }}>
                           {r.vendorSku && (
-                            <span style={{ background: "#EEF2FF", color: "#4F46E5", padding: "2px 8px", borderRadius: 6, fontWeight: 700 }}>
-                              🏷️ Vendor SKU: <b>{r.vendorSku}</b>
+                            <span style={{ background: "var(--tint)", color: "var(--text)", padding: "2px 8px", borderRadius: "var(--radius)", fontWeight: 700 }}>
+                              Vendor SKU: <b>{r.vendorSku}</b>
                             </span>
                           )}
                           {(r.price || r.priceWithoutTax) && (
-                            <span>💵 {r.price || r.priceWithoutTax} AED</span>
+                            <span>{r.price || r.priceWithoutTax} AED</span>
                           )}
-                          {r.brand && <span>🏭 {r.brand}</span>}
-                          {r.color && <span>🎨 {r.color}</span>}
+                          {r.brand && <span>{r.brand}</span>}
+                          {r.color && <span>{r.color}</span>}
                         </div>
 
                         {hasImages && (
                           <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
                             {imgList.map((url, j) => (
-                              <div key={j} style={{ position: "relative", width: 50, height: 50, borderRadius: 8, overflow: "hidden", border: "1px solid #E2E8F0" }}>
+                              <div key={j} style={{ position: "relative", width: 50, height: 50, borderRadius: "var(--radius)", overflow: "hidden", border: "1px solid var(--line)" }}>
                                 <img src={url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                                 <button
                                   onClick={() => removeRowImage(i, j)}
@@ -322,19 +313,19 @@ export default function BulkImport() {
                         <button
                           onClick={() => fileInputRefs.current[i]?.click()}
                           style={{
-                            background: hasImages ? "#F0FDF4" : "#EEF2FF",
-                            color: hasImages ? "#15803D" : "#4F46E5",
-                            border: `1.5px solid ${hasImages ? "#BBF7D0" : "#C7D2FE"}`,
-                            borderRadius: 10, padding: "8px 12px", fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "'Tajawal',sans-serif", whiteSpace: "nowrap"
+                            background: hasImages ? "var(--ok-bg)" : "var(--tint)",
+                            color: hasImages ? "var(--ok)" : "var(--text)",
+                            border: `1px solid ${hasImages ? "var(--ok)" : "var(--accent)"}`,
+                            borderRadius: "var(--radius)", padding: "8px 12px", fontWeight: 600, fontSize: 12, cursor: "pointer", fontFamily: "var(--font-body)", whiteSpace: "nowrap"
                           }}
                         >
-                          📷 {hasImages ? `صور (${imgList.length})` : "صور"}
+                          {hasImages ? `صور (${imgList.length})` : "صور"}
                         </button>
                         <button
                           onClick={() => removeRow(i)}
                           title="حذف من القائمة"
-                          style={{ background: "#FEF2F2", color: "#DC2626", border: "1.5px solid #FECACA", borderRadius: 10, width: 32, height: 32, fontSize: 14, cursor: "pointer" }}
-                        >🗑️</button>
+                          style={{ background: "var(--bad-bg)", color: "var(--bad)", border: "1px solid var(--bad)", borderRadius: "var(--radius)", width: 32, height: 32, fontSize: 14, cursor: "pointer" }}
+                        >×</button>
                       </div>
                     </div>
                   );
@@ -342,22 +333,22 @@ export default function BulkImport() {
               </div>
 
               <button onClick={submit} disabled={loading} style={{ ...btnPrimary, padding: "13px 30px", fontSize: 15, opacity: loading ? 0.6 : 1 }}>
-                {loading ? (translate ? "⏳ جاري الترجمة والرفع..." : "⏳ جاري الرفع...") : `🚀 رفع ${rows.length} منتج`}
+                {loading ? (translate ? "جاري الترجمة والرفع..." : "جاري الرفع...") : `رفع ${rows.length} منتج`}
               </button>
             </>
           )}
 
           {result && (
-            <div style={{ marginTop: 20, padding: "16px 20px", background: "#ECFDF5", border: "1.5px solid #6EE7B7", borderRadius: 14 }}>
-              <div style={{ fontWeight: 800, color: "#059669", fontSize: 15, marginBottom: 8 }}>✅ تم الاستيراد</div>
-              <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 13, color: "#065F46" }}>
-                <span>🆕 جديد: <b>{result.inserted}</b></span>
-                <span>♻️ محدّث: <b>{result.updated}</b></span>
-                {result.skipped > 0 && <span>⚠️ متخطّى: <b>{result.skipped}</b></span>}
-                {result.translated > 0 && <span>🌐 مُترجَم: <b>{result.translated}</b></span>}
+            <div style={{ marginTop: 20, padding: "16px 20px", background: "var(--ok-bg)", border: "1px solid var(--ok)", borderRadius: "var(--radius-lg)" }}>
+              <div style={{ fontWeight: 600, color: "var(--ok)", fontSize: 15, marginBottom: 8 }}>تم الاستيراد</div>
+              <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 13, color: "var(--ok)" }}>
+                <span>جديد: <b>{result.inserted}</b></span>
+                <span>محدّث: <b>{result.updated}</b></span>
+                {result.skipped > 0 && <span>متخطّى: <b>{result.skipped}</b></span>}
+                {result.translated > 0 && <span>مُترجَم: <b>{result.translated}</b></span>}
               </div>
               {result.errors?.length > 0 && (
-                <details style={{ marginTop: 12, fontSize: 12, color: "#B45309" }}>
+                <details style={{ marginTop: 12, fontSize: 12, color: "var(--warn)" }}>
                   <summary style={{ cursor: "pointer", fontWeight: 700 }}>أخطاء ({result.errors.length})</summary>
                   <ul style={{ paddingRight: 20, marginTop: 6 }}>
                     {result.errors.slice(0, 10).map((er, i) => (
@@ -371,18 +362,18 @@ export default function BulkImport() {
         </div>
 
         <div style={CARD}>
-          <h3 style={{ fontSize: 15, fontWeight: 800, color: "#0F172A", marginBottom: 10 }}>📝 دليل سريع</h3>
-          <ul style={{ paddingRight: 20, fontSize: 13, color: "#475569", lineHeight: 2 }}>
+          <h3 style={{ fontSize: 15, fontWeight: 600, color: "var(--text)", marginBottom: 10 }}>دليل سريع</h3>
+          <ul style={{ paddingRight: 20, fontSize: 13, color: "var(--text-2)", lineHeight: 2 }}>
             <li><b>الحقول الأساسية:</b> اسم المنتج والسعر — باقي الحقول اختيارية</li>
             <li><b>سعر التكلفة (costPrice):</b> يظهر للأدمن فقط — العميل يشوف سعر البيع</li>
             <li><b>الترجمة التلقائية:</b> لو المنتج باسم/وصف إنكليزي فقط، يترجمها للعربي عند الرفع</li>
             <li><b>ملفات الموردين:</b> يتعرف تلقائياً على أعمدة مثل Product Name / Vendor Sku / Cost Price</li>
-            <li><b>الصور:</b> بعد قراءة الملف، اضغط <b>📷 صور</b> بجانب كل منتج لرفع صوره من جهازك قبل الحفظ</li>
+            <li><b>الصور:</b> بعد قراءة الملف، اضغط <b>صور</b> بجانب كل منتج لرفع صوره من جهازك قبل الحفظ</li>
             <li><b>Vendor SKU:</b> يُحفظ ويظهر للأدمن فقط (ما يظهر للعميل) — يساعدك تطابق الصور مع المنتجات</li>
             <li>إذا كان هناك منتج بنفس <b>sku</b> فسيتم تحديثه بدل إضافته</li>
           </ul>
         </div>
-      </main>
-    </div>
+      </div>
+    </AdminLayout>
   );
 }

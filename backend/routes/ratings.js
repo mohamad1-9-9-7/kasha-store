@@ -1,6 +1,27 @@
 const router = require("express").Router();
 const { pool } = require("../db");
-const { requireAuth, requireAdmin } = require("../middleware/auth");
+const { requireAuth, requireAdmin, verifyToken } = require("../middleware/auth");
+
+// Strip anything that can execute script when rendered: tags, event handlers,
+// and dangerous URL schemes. React escapes by default, but defense-in-depth
+// matters: a future admin UI that uses innerHTML on a comment would otherwise
+// run whatever the attacker stored.
+function sanitizeComment(raw) {
+  let s = String(raw || "");
+  s = s.replace(/<[^>]*>/g, "");          // drop HTML tags entirely
+  s = s.replace(/\u0000/g, "");            // null bytes
+  // Dangerous URL schemes written inline (javascript:, data:, vbscript:)
+  s = s.replace(/\b(?:javascript|data|vbscript)\s*:/gi, "");
+  return s.trim().slice(0, 500);
+}
+
+// Only accept review photos hosted on Cloudinary. Any other host — including
+// http (mixed content) or an attacker-controlled site serving a redirect to
+// `javascript:` — is rejected.
+const CLOUDINARY_RE = /^https:\/\/res\.cloudinary\.com\/[a-z0-9_-]+\/image\/upload\//i;
+function isAllowedPhotoUrl(u) {
+  return typeof u === "string" && u.length <= 500 && CLOUDINARY_RE.test(u);
+}
 
 // GET /ratings/summary — aggregate avg/count of approved ratings per product (public)
 router.get("/summary", async (req, res) => {
@@ -24,16 +45,30 @@ router.get("/summary", async (req, res) => {
   }
 });
 
-// GET approved ratings for a product (public)
+// The id of the logged-in caller, or null. Used only to mark a shopper's own
+// review; anonymous and invalid tokens just get null.
+function viewerIdFrom(req) {
+  const h = req.headers.authorization;
+  if (!h?.startsWith("Bearer ")) return null;
+  try { return verifyToken(h.slice(7))?.id || null; } catch { return null; }
+}
+
+// GET approved ratings for a product (public).
+// The reviewer's account id (their phone) is never sent out. Each review gets
+// `mine: true` only for its own author.
 router.get("/:productId", async (req, res) => {
   try {
+    const viewer = viewerIdFrom(req);
     const { rows } = await pool.query(
-      "SELECT data FROM ratings WHERE product_id = $1 ORDER BY created_at DESC",
+      "SELECT user_id, data FROM ratings WHERE product_id = $1 ORDER BY created_at DESC",
       [req.params.productId]
     );
     const approved = rows
-      .map((r) => r.data)
-      .filter((d) => d && d.approved === true);
+      .filter((r) => r.data && r.data.approved === true)
+      .map((r) => {
+        const { userId: _omit, ...pub } = r.data;
+        return { ...pub, mine: !!viewer && r.user_id === viewer };
+      });
     res.json(approved);
   } catch (e) {
     console.error("GET /ratings:", e);
@@ -76,18 +111,33 @@ router.post("/:productId", requireAuth, async (req, res) => {
     const productId = req.params.productId;
     const userId = req.user.id;
     const stars = parseInt(req.body?.stars);
-    const comment = String(req.body?.comment || "").slice(0, 500);
-    const name = String(req.body?.name || "مستخدم").slice(0, 60);
+    const comment = sanitizeComment(req.body?.comment);
+    const name = sanitizeComment(req.body?.name || "مستخدم").slice(0, 60);
+    const photos = (Array.isArray(req.body?.photos) ? req.body.photos : [])
+      .filter(isAllowedPhotoUrl)
+      .slice(0, 5);
 
     if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
       return res.status(400).json({ error: "التقييم يجب أن يكون بين 1 و 5" });
     }
+
+    // "Verified buyer" = this account has a delivered order with this product
+    const { rows: bought } = await pool.query(
+      `SELECT 1 FROM orders
+        WHERE data->'customer'->>'phone' = $1
+          AND data->>'status' = 'DELIVERED'
+          AND data->'items' @> $2::jsonb
+        LIMIT 1`,
+      [userId, JSON.stringify([{ id: productId }])]
+    );
 
     const data = {
       userId,
       name,
       stars,
       comment,
+      photos,
+      verified: bought.length > 0,
       date: new Date().toISOString(),
       approved: false,
     };

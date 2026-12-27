@@ -1,6 +1,10 @@
-import React, { Suspense, lazy } from "react";
+import React, { Suspense, lazy, useEffect } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import AnalyticsPixels from "./components/AnalyticsPixels";
+import MobileBottomNav from "./components/MobileBottomNav";
+import { ChromeStyles, SiteFooter } from "./components/SiteChrome";
+import AdminMobileNav from "./components/AdminMobileNav";
+import ExitIntentPopup from "./components/ExitIntentPopup";
 
 // Eager: pages that load on first paint (homepage + most-visited storefront pages)
 import HomePage from "./pages/HomePage";
@@ -12,13 +16,17 @@ const CategoryPage      = lazy(() => import("./pages/CategoryPage"));
 const ProductDetails    = lazy(() => import("./pages/ProductDetails"));
 const CartPage          = lazy(() => import("./pages/CartPage"));
 const SearchPage        = lazy(() => import("./pages/SearchPage"));
-const UserLogin         = lazy(() => import("./pages/UserLogin"));
-const Register          = lazy(() => import("./pages/Register"));
+const AuthPage          = lazy(() => import("./pages/AuthPage"));
 const MyOrders          = lazy(() => import("./pages/MyOrders"));
+const SharedCartPage     = lazy(() => import("./pages/SharedCartPage"));
 const ProfilePage       = lazy(() => import("./pages/ProfilePage"));
 const WishlistPage      = lazy(() => import("./pages/WishlistPage"));
 const BundlePage        = lazy(() => import("./pages/BundlePage"));
 const NotFound          = lazy(() => import("./pages/NotFound"));
+const PaymentResult     = lazy(() => import("./pages/PaymentResult"));
+const StorePage         = lazy(() => import("./pages/StorePage"));
+const ContactPage       = lazy(() => import("./pages/ContactPage"));
+const TrackOrder        = lazy(() => import("./pages/TrackOrder"));
 
 // Admin-only — never loaded for storefront visitors. Admin signs in through
 // the same /user-login page; the server returns a JWT with role:"admin" and
@@ -26,10 +34,12 @@ const NotFound          = lazy(() => import("./pages/NotFound"));
 const AdminDashboard    = lazy(() => import("./pages/AdminDashboard"));
 const AddProduct        = lazy(() => import("./pages/AddProduct"));
 const UsersList         = lazy(() => import("./pages/UsersList"));
+const CustomerRecord     = lazy(() => import("./pages/CustomerRecord"));
 const ManageCategories  = lazy(() => import("./pages/ManageCategories"));
 const AdminOrders       = lazy(() => import("./pages/AdminOrders"));
 const CouponsPage       = lazy(() => import("./pages/CouponsPage"));
 const BulkImport        = lazy(() => import("./pages/BulkImport"));
+const AdminCycles       = lazy(() => import("./pages/AdminCycles"));
 
 // Safe localStorage read. If the JSON is corrupted we DROP the bad value (so
 // the next render shows the logged-out state) instead of returning null and
@@ -51,18 +61,26 @@ const safeGetUser = () => {
   }
 };
 
+// Send a signed-out visitor to the login page and bring them back afterwards.
+function ToLogin() {
+  const loc = useLocation();
+  return <Navigate to="/user-login" replace state={{ from: loc.pathname + loc.search }} />;
+}
+
 const RouteFallback = () => (
-  <div style={{ minHeight: "60vh", display: "flex", alignItems: "center", justifyContent: "center", color: "#64748B", fontFamily: "'Tajawal',sans-serif" }}>
-    <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 15 }}>
-      <span style={{ display: "inline-block", width: 18, height: 18, border: "2.5px solid #E2E8F0", borderTopColor: "#6366F1", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />
-      <span>...</span>
-    </div>
+  <div style={{ minHeight: "60vh", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-3)" }}>
+    <span style={{ display: "inline-block", width: 22, height: 22, border: "1.5px solid var(--line)", borderTopColor: "var(--text)", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
     <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
   </div>
 );
 
 function App() {
-  useLocation(); // forces re-render on route change
+  const { pathname } = useLocation(); // also forces re-render on route change
+  const ADMIN = ["/admin", "/add-product", "/customers", "/manage-categories", "/coupons", "/bulk-import", "/cycles"];
+  const showFooter = !["/", "/home", "/user-login", "/register"].includes(pathname) && !pathname.startsWith("/payment") && !ADMIN.some((p) => pathname.startsWith(p));
+  // Storefront pages get the glass backdrop; admin pages keep their flat look.
+  const isAdminPath = pathname.startsWith("/admin") || ADMIN.some((p) => pathname.startsWith(p));
+  useEffect(() => { document.body.classList.toggle("sf-ambient", !isAdminPath); }, [isAdminPath]);
 
   const user = safeGetUser();
   // Admin gate: flag + token must both exist. Server still re-validates via JWT.
@@ -80,33 +98,46 @@ function App() {
       <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route path="/" element={<Navigate to="/home" replace />} />
-          <Route path="/user-login" element={<UserLogin />} />
+          <Route path="/user-login" element={isAdmin ? <Navigate to="/admin-dashboard" replace /> : (user && localStorage.getItem("token")) ? <Navigate to="/profile" replace /> : <AuthPage mode="login" />} />
           {/* Legacy /admin-login → unified login. Old bookmarks keep working. */}
           <Route path="/admin-login" element={<Navigate to="/user-login" replace />} />
-          <Route path="/register" element={<Register />} />
+          <Route path="/register" element={isAdmin ? <Navigate to="/admin-dashboard" replace /> : (user && localStorage.getItem("token")) ? <Navigate to="/profile" replace /> : <AuthPage mode="register" />} />
 
           <Route path="/home" element={<HomePage />} />
           <Route path="/category/:categoryId" element={<CategoryPage />} />
           <Route path="/product/:id" element={<ProductDetails />} />
           <Route path="/cart" element={<CartPage />} />
+          <Route path="/shared/:token" element={<SharedCartPage />} />
+          <Route path="/payment/success" element={<PaymentResult outcome="success" />} />
+          <Route path="/payment/cancel"  element={<PaymentResult outcome="cancel" />} />
+          <Route path="/page/:slug" element={<StorePage />} />
+          <Route path="/contact" element={<ContactPage />} />
+          <Route path="/track/:id" element={<TrackOrder />} />
 
-          <Route path="/admin-dashboard"  element={isAdmin ? <AdminDashboard />   : <Navigate to="/user-login" replace />} />
-          <Route path="/add-product"      element={isAdmin ? <AddProduct />       : <Navigate to="/user-login" replace />} />
-          <Route path="/customers"        element={isAdmin ? <UsersList />        : <Navigate to="/user-login" replace />} />
-          <Route path="/manage-categories" element={isAdmin ? <ManageCategories /> : <Navigate to="/user-login" replace />} />
-          <Route path="/admin-orders"     element={isAdmin ? <AdminOrders />      : <Navigate to="/user-login" replace />} />
-          <Route path="/coupons"          element={isAdmin ? <CouponsPage />      : <Navigate to="/user-login" replace />} />
-          <Route path="/bulk-import"      element={isAdmin ? <BulkImport />       : <Navigate to="/user-login" replace />} />
+          <Route path="/admin-dashboard"  element={isAdmin ? <AdminDashboard />   : <ToLogin />} />
+          <Route path="/add-product"      element={isAdmin ? <AddProduct />       : <ToLogin />} />
+          <Route path="/customers"        element={isAdmin ? <UsersList />        : <ToLogin />} />
+          <Route path="/customers/:id"    element={isAdmin ? <CustomerRecord />   : <ToLogin />} />
+          <Route path="/manage-categories" element={isAdmin ? <ManageCategories /> : <ToLogin />} />
+          <Route path="/admin-orders"     element={isAdmin ? <AdminOrders />      : <ToLogin />} />
+          <Route path="/coupons"          element={isAdmin ? <CouponsPage />      : <ToLogin />} />
+          <Route path="/bulk-import"      element={isAdmin ? <BulkImport />       : <ToLogin />} />
+          <Route path="/cycles"           element={isAdmin ? <AdminCycles />      : <ToLogin />} />
 
-          <Route path="/my-orders" element={user ? <MyOrders />     : <Navigate to="/user-login" replace />} />
-          <Route path="/profile"   element={user ? <ProfilePage />  : <Navigate to="/user-login" replace />} />
-          <Route path="/wishlist"  element={user ? <WishlistPage /> : <Navigate to="/user-login" replace />} />
+          <Route path="/my-orders" element={isAdmin ? <Navigate to="/admin-orders" replace /> : user ? <MyOrders />     : <ToLogin />} />
+          <Route path="/profile"   element={isAdmin ? <Navigate to="/admin-dashboard" replace /> : user ? <ProfilePage />  : <ToLogin />} />
+          <Route path="/wishlist"  element={<WishlistPage />} />
           <Route path="/search"    element={<SearchPage />} />
-          <Route path="/bundle"    element={user ? <BundlePage />   : <Navigate to="/user-login" replace />} />
+          <Route path="/bundle"    element={<BundlePage />} />
 
           <Route path="*" element={<NotFound />} />
         </Routes>
+        {showFooter && <SiteFooter />}
       </Suspense>
+      <MobileBottomNav />
+      <ChromeStyles />
+      <AdminMobileNav />
+      <ExitIntentPopup />
     </>
   );
 }

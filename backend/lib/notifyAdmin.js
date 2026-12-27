@@ -32,7 +32,7 @@ function buildOrderText(order) {
   lines.push(``);
   lines.push(`الإجمالي: ${fmtAED(order.totals?.grandTotal || order.totals?.subtotal)}`);
   if (order.payment?.method) {
-    lines.push(`الدفع: ${order.payment.method === "cash" ? "كاش عند الاستلام" : "تحويل بنكي"}`);
+    lines.push(`الدفع: ${order.payment.method === "cash" ? "كاش عند الاستلام" : order.payment.method === "card" ? "بطاقة (مدفوع ✓)" : "تحويل بنكي"}`);
   }
   if (order.customer?.note) lines.push(`ملاحظات: ${order.customer.note}`);
   return lines.join("\n");
@@ -105,6 +105,8 @@ async function sendTelegram({ token, chatId }, order) {
 
 /* ═══════════ المدخل الرئيسي ═══════════ */
 async function notifyAdminOfOrder(order) {
+  // Local end-to-end tests set this so test orders don't ping the real Telegram/WhatsApp
+  if (process.env.DISABLE_ADMIN_NOTIFY === "1") return;
   try {
     const { rows } = await pool.query("SELECT data FROM settings WHERE id = 'main'");
     const s = rows[0]?.data || {};

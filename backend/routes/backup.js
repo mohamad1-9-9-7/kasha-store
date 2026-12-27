@@ -1,24 +1,30 @@
 const router = require("express").Router();
 const { pool } = require("../db");
 const { requireAdmin } = require("../middleware/auth");
+const { BACKUP_TABLES, REDACTED_SETTINGS, redactSettingsRow } = require("../lib/backup");
 
-// GET /api/backup — admin downloads a full JSON backup of the store DB
+// GET /api/backup — admin downloads a full JSON backup of the store DB.
+// Secrets (SMTP password, API keys, bot tokens, admin password hash) are left
+// out. Restoring a backup means entering them again in the settings page.
 router.get("/", requireAdmin, async (req, res) => {
   try {
-    const tables = ["products", "categories", "orders", "users", "coupons", "settings", "ratings", "abandoned_carts"];
     const out = {
       meta: {
         createdAt: new Date().toISOString(),
-        version: 1,
+        version: 2,
         store: "kashkha",
+        secretsRemoved: REDACTED_SETTINGS,
       },
       data: {},
     };
 
-    for (const t of tables) {
+    for (const t of BACKUP_TABLES) {
       if (t === "ratings") {
         const { rows } = await pool.query("SELECT product_id, user_id, data, created_at FROM ratings");
         out.data.ratings = rows;
+      } else if (t === "settings") {
+        const { rows } = await pool.query("SELECT * FROM settings");
+        out.data.settings = rows.map(redactSettingsRow);
       } else {
         const { rows } = await pool.query(`SELECT * FROM ${t}`);
         out.data[t] = rows;

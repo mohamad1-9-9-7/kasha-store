@@ -2,6 +2,7 @@ const router = require("express").Router();
 const rateLimit = require("express-rate-limit");
 const { pool } = require("../db");
 const { requireAdmin } = require("../middleware/auth");
+const { couponProblem } = require("../lib/couponRules");
 
 // Tight per-IP limit on coupon code validation. The general limiter is
 // 120/min; that's plenty for a real shopper to apply a code (one or two
@@ -61,6 +62,8 @@ router.post("/", requireAdmin, async (req, res) => {
     const coupon = req.body || {};
     const id = coupon.code?.toUpperCase();
     if (!id) return res.status(400).json({ error: "رمز الكوبون مطلوب" });
+    const problem = couponProblem(coupon);
+    if (problem) return res.status(400).json({ error: problem });
     await pool.query(
       "INSERT INTO coupons (id, data) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET data = $2",
       [id, { ...coupon, code: id }]
@@ -78,6 +81,8 @@ router.put("/:id", requireAdmin, async (req, res) => {
     const { rows } = await pool.query("SELECT data FROM coupons WHERE id = $1", [req.params.id]);
     if (!rows.length) return res.status(404).json({ error: "الكوبون غير موجود" });
     const updated = { ...rows[0].data, ...req.body, code: rows[0].data.code };
+    const problem = couponProblem(updated);
+    if (problem) return res.status(400).json({ error: problem });
     await pool.query("UPDATE coupons SET data = $1 WHERE id = $2", [updated, req.params.id]);
     res.json(updated);
   } catch (e) {

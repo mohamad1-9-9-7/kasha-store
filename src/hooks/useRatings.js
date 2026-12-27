@@ -20,10 +20,10 @@ export function useRatings(productId) {
   return { ratings, loading, refresh };
 }
 
-export async function submitRating(productId, { stars, comment, name }) {
+export async function submitRating(productId, { stars, comment, name, photos = [] }) {
   return apiFetch(`/api/ratings/${productId}`, {
     method: "POST",
-    body: { stars, comment, name },
+    body: { stars, comment, name, photos },
   });
 }
 

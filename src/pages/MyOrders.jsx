@@ -1,18 +1,24 @@
-import React, { useEffect, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { apiFetch } from "../api";
+import { mapsHref } from "../utils/mapsLink";
 import { safeParse, fmt, prodName } from "../Theme";
 import MiniNav from "../components/MiniNav";
 import { useLang } from "../context/LanguageContext";
 import { T } from "../i18n";
 import { useProducts } from "../hooks/useProducts";
+import { CartContext } from "../context/CartContext";
+import { useToast } from "../context/ToastContext";
+import { IBox, IArrow, IChevron, ITruck, IWhatsApp } from "../components/ui/icons";
+import { useSettings } from "../hooks/useSettings";
+import InvoiceModal from "../components/InvoiceModal";
 
 const STATUSES_DATA = {
-  NEW:        { col: "#6366F1", bg: "#EEF2FF", icon: "🆕" },
-  PROCESSING: { col: "#A855F7", bg: "#FDF4FF", icon: "⚙️" },
-  SHIPPED:    { col: "#F59E0B", bg: "#FFFBEB", icon: "🚚" },
-  DELIVERED:  { col: "#10B981", bg: "#ECFDF5", icon: "✅" },
-  CANCELED:   { col: "#EF4444", bg: "#FEF2F2", icon: "❌" },
+  NEW:        { col: "var(--text)", bg: "var(--surface-2)" },
+  PROCESSING: { col: "var(--pro)",  bg: "var(--pro-bg)" },
+  SHIPPED:    { col: "var(--warn)", bg: "var(--warn-bg)" },
+  DELIVERED:  { col: "var(--ok)",   bg: "var(--ok-bg)" },
+  CANCELED:   { col: "var(--bad)",  bg: "var(--bad-bg)" },
 };
 
 const fmtDate = (ts, lang) => { try { const d = ts?.toDate ? ts.toDate() : new Date(ts); return d.toLocaleDateString(lang === "ar" ? "ar-EG" : "en-AE", { year: "numeric", month: "short", day: "numeric" }); } catch { return ""; } };
@@ -24,9 +30,51 @@ export default function MyOrders() {
   const STATUSES = Object.fromEntries(Object.entries(STATUSES_DATA).map(([k, v]) => [k, { ...v, label: t("status_" + k) }]));
   const user = safeParse("user");
   const { products } = useProducts();
+  const { settings: storeSettings } = useSettings();
+  const storeWa = String(storeSettings.whatsapp || "").replace(/\D/g, "");
   const [orders, setOrders]     = useState([]);
   const [loading, setLoading]   = useState(true);
   const [expanded, setExpanded] = useState(null);
+  const [invoiceFor, setInvoiceFor] = useState(null); // الطلب اللي فاتورته مفتوحة
+  // Items picked for "add to cart", per order. Nothing stored = all items picked.
+  const [picked, setPicked] = useState({});
+  const pickedFor = (o) => picked[o.docId] ?? (o.items || []).map((_, i) => i);
+  const togglePick = (o, i) => {
+    const cur = pickedFor(o);
+    setPicked((p) => ({ ...p, [o.docId]: cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i].sort((a, b) => a - b) }));
+  };
+
+  const { addToCart } = useContext(CartContext);
+  const toast = useToast();
+
+  // Put the chosen items back in the cart at today's prices (all of them when `only` is missing).
+  // Skips products that were removed, hidden or are out of stock.
+  const reorder = (o, only) => {
+    let added = 0, skipped = 0;
+    (o.items || []).forEach((it, idx) => {
+      if (only && !only.includes(idx)) return;
+      const p = products.find((x) => String(x.id) === String(it.id));
+      if (!p || p.hidden || Number(p.stock) <= 0) { skipped++; return; }
+      const summary = Array.isArray(it.variantSummary) ? it.variantSummary : [];
+      // Re-price the chosen options from the product's current variants
+      const adj = (p.variants || []).reduce((sum, grp) => {
+        const chosen = summary.find((v) => v.group === grp.name);
+        const opt = chosen && grp.options?.find((op) => op.label === chosen.value);
+        return sum + (Number(opt?.priceAdj) || 0);
+      }, 0);
+      addToCart({
+        id: p.id, name: p.name, nameEn: p.nameEn,
+        price: (Number(p.price) || 0) + adj,
+        image: p.image || p.images?.[0] || "",
+        category: p.category || "",
+        variantSummary: summary,
+      }, Math.min(Number(it.qty) || 1, Number(p.stock) || 1));
+      added++;
+    });
+    if (!added) { toast?.(lang === "ar" ? "المنتجات غير متوفرة حالياً" : "These items aren't available right now", "warning"); return; }
+    if (skipped) toast?.(lang === "ar" ? `انضاف ${added}، وفي ${skipped} مش متوفر` : `Added ${added}, ${skipped} unavailable`, "info");
+    navigate("/cart");
+  };
 
   // Pull current nameEn from products so old orders (stored only `name`) can switch language.
   const nameFor = (it) => {
@@ -47,163 +95,175 @@ export default function MyOrders() {
     return steps.map((s, i) => ({ ...STATUSES[s], key: s, done: i <= idx && status !== "CANCELED" }));
   };
 
+  const ar = lang === "ar";
   return (
-    <div style={{ minHeight: "100vh", background: "#F8FAFC", fontFamily: "'Tajawal',sans-serif", direction: lang === "ar" ? "rtl" : "ltr" }}>
-      <style>{`
-        @keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
-        @keyframes shimmer{0%{background-position:200% center}100%{background-position:-200% center}}
-        @media(max-width:600px){
-          .order-head  { flex-direction: column !important; align-items: flex-start !important; }
-          .order-total { flex-direction: column !important; align-items: flex-start !important; gap: 8px !important; }
-          .order-timeline span { font-size: 9px !important; }
-          .order-timeline > div > div:first-child { width: 22px !important; height: 22px !important; }
-        }
-      `}</style>
-      <MiniNav title={t("my_orders")} backTo="/home" />
+    <div dir={ar ? "rtl" : "ltr"} style={{ minHeight: "100vh", background: "var(--bg)", color: "var(--text)" }}>
+      <MiniNav backTo="/home" />
 
-      <main style={{ maxWidth: 800, margin: "28px auto", padding: "0 20px", animation: "fadeUp .4s ease both" }}>
-
-        {/* هيدر */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 24 }}>
-          <div>
-            <h1 style={{ fontSize: 22, fontWeight: 900, color: "#0F172A", marginBottom: 4 }}>{t("my_orders")}</h1>
-            <p style={{ color: "#64748B", fontSize: 14 }}>{lang === "ar" ? "تتبع حالة جميع طلباتك" : "Track all your orders"}</p>
-          </div>
-          {!loading && <span style={{ background: "#EEF2FF", color: "#6366F1", borderRadius: 999, padding: "6px 16px", fontSize: 14, fontWeight: 700 }}>{orders.length} طلب</span>}
+      <main className="mo">
+        <div className="eyebrow">{ar ? "حسابي" : "Account"}</div>
+        <div className="mo-head">
+          <h1 className="display">{t("my_orders")}</h1>
+          {!loading && orders.length > 0 && <span>{orders.length} {ar ? "طلب" : (orders.length === 1 ? "order" : "orders")}</span>}
         </div>
 
         {loading ? (
-          <div style={{ display: "grid", gap: 14 }}>
-            {[1,2,3].map(i => (
-              <div key={i} style={{ background: "#fff", borderRadius: 20, padding: "20px", border: "1px solid #F1F5F9" }}>
-                <div className="skeleton" style={{ height: 16, width: "40%", borderRadius: 6, marginBottom: 12 }} />
-                <div className="skeleton" style={{ height: 12, width: "70%", borderRadius: 6 }} />
+          <div className="mo-list">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="mo-card" style={{ padding: 24 }}>
+                <div className="skeleton" style={{ height: 14, width: "40%", marginBottom: 12 }} />
+                <div className="skeleton" style={{ height: 12, width: "70%" }} />
               </div>
             ))}
           </div>
         ) : orders.length === 0 ? (
-          <div style={{ textAlign: "center", padding: "80px 20px", background: "#fff", borderRadius: 24, border: "2px dashed #E2E8F0" }}>
-            <div style={{ fontSize: 64, marginBottom: 16 }}>📦</div>
-            <h3 style={{ fontWeight: 800, color: "#0F172A", marginBottom: 8 }}>{t("no_orders")}</h3>
-            <p style={{ color: "#94A3B8", marginBottom: 28 }}>{t("no_orders_desc")}</p>
-            <Link to="/home" style={{ display: "inline-flex", alignItems: "center", gap: 8, background: "linear-gradient(135deg,#6366F1,#8B5CF6)", color: "#fff", borderRadius: 14, padding: "13px 28px", fontWeight: 800 }}>
-              🛍️ تسوّق الآن
-            </Link>
+          <div className="mo-empty">
+            <IBox size={40} sw={1.2} />
+            <h3 className="display">{t("no_orders")}</h3>
+            <p>{t("no_orders_desc")}</p>
+            <Link to="/home" className="btn-ink">{ar ? "تسوّق الآن" : "Shop now"} <IArrow size={15} /></Link>
           </div>
         ) : (
-          <div style={{ display: "grid", gap: 16 }}>
+          <div className="mo-list">
             {orders.map((o) => {
               const st = STATUSES[o.status] || STATUSES.NEW;
               const isOpen = expanded === o.docId;
               const steps = timeline(o.status);
+              const thumbs = (o.items || []).filter((it) => it.image).slice(0, 4);
               return (
-                <div key={o.docId} style={{ background: "#fff", borderRadius: 20, border: "1px solid #F1F5F9", boxShadow: "0 2px 12px rgba(0,0,0,.05)", overflow: "hidden", borderRight: `4px solid ${st.col}` }}>
-
-                  {/* رأس الطلب */}
-                  <div style={{ padding: "18px 20px" }}>
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                        <span style={{ fontWeight: 800, fontSize: 13, color: "#64748B" }}>{o.id}</span>
-                        <span style={{ background: st.bg, color: st.col, borderRadius: 999, padding: "4px 12px", fontSize: 13, fontWeight: 700 }}>
-                          {st.icon} {st.label}
-                        </span>
-                        <span style={{ fontSize: 12, color: "#94A3B8" }}>{fmtDate(o.createdAt, lang)}</span>
-                      </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <span style={{ fontWeight: 900, fontSize: 18, color: "#6366F1" }}>{fmt(o.totals?.grandTotal || 0)}</span>
-                        <button onClick={() => setExpanded(isOpen ? null : o.docId)}
-                          style={{ background: "#F8FAFC", color: "#64748B", border: "1.5px solid #E2E8F0", borderRadius: 10, padding: "7px 14px", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "'Tajawal',sans-serif" }}>
-                          {isOpen ? (lang === "ar" ? "إخفاء ▲" : "Hide ▲") : (lang === "ar" ? "التفاصيل ▼" : "Details ▼")}
-                        </button>
-                      </div>
+                <article key={o.docId} className={`mo-card ${isOpen ? "is-open" : ""}`}>
+                  <button className="mo-top" onClick={() => setExpanded(isOpen ? null : o.docId)} aria-expanded={isOpen}>
+                    <div className="mo-meta">
+                      <div className="mo-id">{o.id}</div>
+                      <div className="mo-date">{fmtDate(o.createdAt, lang)} · {(o.items || []).length} {ar ? "منتج" : "items"}</div>
                     </div>
+                    <div className="mo-thumbs">
+                      {thumbs.map((it, i) => <img key={i} src={it.image} alt="" onError={(e) => (e.currentTarget.style.display = "none")} />)}
+                    </div>
+                    <span className="mo-status" style={{ color: st.col, background: st.bg }}><i style={{ background: st.col }} />{st.label}</span>
+                    <span className="mo-total">{fmt(o.totals?.grandTotal || 0)}</span>
+                    <span className="mo-chev"><IChevron size={16} /></span>
+                  </button>
 
-                    {/* Timeline */}
-                    {o.status !== "CANCELED" && (
-                      <div style={{ marginTop: 16, display: "flex", alignItems: "center", gap: 0 }}>
-                        {steps.map((s, i) => (
-                          <React.Fragment key={s.key}>
-                            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, flex: "none" }}>
-                              <div style={{ width: 28, height: 28, borderRadius: "50%", background: s.done ? s.col : "#E2E8F0", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, transition: "background .3s" }}>
-                                {s.done ? <span style={{ color: "#fff", fontSize: 12 }}>✓</span> : <span style={{ fontSize: 11 }}>{s.icon}</span>}
-                              </div>
-                              <span style={{ fontSize: 10, color: s.done ? s.col : "#94A3B8", fontWeight: s.done ? 700 : 400, whiteSpace: "nowrap" }}>{s.label}</span>
-                            </div>
-                            {i < steps.length - 1 && (
-                              <div style={{ flex: 1, height: 3, background: steps[i + 1]?.done ? "#6366F1" : "#E2E8F0", margin: "0 4px", marginBottom: 18, transition: "background .3s" }} />
-                            )}
-                          </React.Fragment>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* تفاصيل */}
-                  {isOpen && (
-                    <div style={{ borderTop: "1px solid #F1F5F9", padding: "16px 20px", background: "#F8FAFC", display: "grid", gap: 14 }}>
-                      {/* المنتجات */}
-                      <div style={{ display: "grid", gap: 8 }}>
-                        {(o.items || []).map((it, i) => (
-                          <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, background: "#fff", borderRadius: 12, padding: "10px 14px", border: "1px solid #F1F5F9" }}>
-                            <div style={{ width: 48, height: 48, borderRadius: 10, overflow: "hidden", background: "#F1F5F9", flexShrink: 0 }}>
-                              <img src={it.image || ""} alt={nameFor(it)} style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={e => e.currentTarget.style.display = "none"} />
-                            </div>
-                            <div style={{ flex: 1 }}>
-                              <div style={{ fontWeight: 700, fontSize: 14, color: "#0F172A" }}>{nameFor(it)}</div>
-                              <div style={{ fontSize: 12, color: "#94A3B8" }}>{lang === "ar" ? "الكمية:" : "Qty:"} {it.qty}</div>
-                              {it.variantSummary?.length > 0 && (
-                                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
-                                  {it.variantSummary.map((v, j) => (
-                                    <span key={j} style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#EEF2FF", color: "#4338CA", borderRadius: 999, padding: "2px 8px", fontSize: 11, fontWeight: 700 }}>
-                                      {v.hex && <span style={{ width: 8, height: 8, borderRadius: "50%", background: v.hex, display: "inline-block", border: "1px solid rgba(0,0,0,.1)" }} />}
-                                      {v.group}: {v.value}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                            <div style={{ fontWeight: 800, color: "#6366F1", fontSize: 14 }}>{fmt((it.price || 0) * (it.qty || 1))}</div>
-                          </div>
-                        ))}
-                      </div>
-                      {/* العنوان */}
-                      <div style={{ background: "#fff", borderRadius: 12, padding: "14px 16px", border: "1px solid #F1F5F9", fontSize: 14, color: "#64748B" }}>
-                        <div>📍 {o.customer?.cityLabel || o.customer?.city} — {o.customer?.address}</div>
-                        {o.customer?.notes && <div style={{ marginTop: 6 }}>📝 {o.customer.notes}</div>}
-
-                        {/* الموقع */}
-                        {o.customer?.location && (
-                          <div style={{ marginTop: 10, background: "#F0FDF4", border: "1.5px solid #BBF7D0", borderRadius: 12, padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                            <div style={{ fontWeight: 700, color: "#059669", fontSize: 13 }}>
-                              📍 {lang === "ar" ? "موقعك المحدد" : "Your pinned location"}
-                            </div>
-                            <a
-                              href={o.customer.location.mapLink || `https://maps.google.com/?q=${o.customer.location.lat},${o.customer.location.lng}`}
-                              target="_blank" rel="noreferrer"
-                              style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "#059669", color: "#fff", borderRadius: 10, padding: "7px 14px", fontSize: 12, fontWeight: 800, textDecoration: "none" }}>
-                              🗺️ {lang === "ar" ? "عرض على الخريطة" : "View on Map"}
-                            </a>
-                          </div>
-                        )}
-                      </div>
-                      {/* طريقة الدفع */}
-                      <div style={{ background: "#fff", borderRadius: 12, padding: "10px 16px", border: "1px solid #F1F5F9", fontSize: 13, color: "#64748B", display: "flex", alignItems: "center", gap: 8 }}>
-                        {o.payment?.method === "cash" ? t("cart_cash") : t("cart_bank")}
-                        <span style={{ marginRight: "auto", fontWeight: 900, fontSize: 16, color: "#6366F1" }}>{fmt(o.totals?.grandTotal || 0)}</span>
-                      </div>
-                      {/* تواصل */}
-                      <a href="https://wa.me/971585446473" target="_blank" rel="noreferrer"
-                        style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, background: "#25D366", color: "#fff", borderRadius: 12, padding: "11px", fontWeight: 800, fontSize: 14, textDecoration: "none" }}>
-                        💬 {lang === "ar" ? "تواصل معنا بخصوص الطلب" : "Contact us about this order"}
-                      </a>
+                  {o.status !== "CANCELED" && (
+                    <div className="mo-steps">
+                      {steps.map((s) => (
+                        <div key={s.key} className={`mo-step ${s.done ? "is-done" : ""}`}>
+                          <span className="mo-bar" />
+                          <span className="mo-lbl">{s.label}</span>
+                        </div>
+                      ))}
                     </div>
                   )}
-                </div>
+
+                  {isOpen && (
+                    <div className="mo-body">
+                      <div className="mo-items">
+                        {(o.items || []).map((it, i) => (
+                          <div key={i} className="mo-item">
+                            <input type="checkbox" checked={pickedFor(o).includes(i)} onChange={() => togglePick(o, i)} aria-label={nameFor(it)} style={{ width: 18, height: 18, flexShrink: 0, accentColor: "var(--ink)" }} />
+                            <div className="mo-img">{it.image && <img src={it.image} alt={nameFor(it)} onError={(e) => (e.currentTarget.style.display = "none")} />}</div>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div className="mo-name">{nameFor(it)}</div>
+                              <div className="mo-sub">
+                                {ar ? "الكمية" : "Qty"} {it.qty}
+                                {(it.variantSummary || []).map((v, j) => (
+                                  <span key={j}> · {v.hex && <i className="mo-sw" style={{ background: v.hex }} />}{v.group}: {v.value}</span>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="mo-price">{fmt((it.price || 0) * (it.qty || 1))}</div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <dl className="mo-rows">
+                        {o.customer?.address && <div><dt>{ar ? "العنوان" : "Address"}</dt><dd>{o.customer?.cityLabel || o.customer?.city} — {o.customer?.address}{o.customer?.notes && <small>{o.customer.notes}</small>}</dd></div>}
+                        {mapsHref(o.customer?.location) && (
+                          <div><dt>{ar ? "الموقع" : "Location"}</dt><dd><a className="link-u" href={mapsHref(o.customer.location)} target="_blank" rel="noreferrer">{ar ? "عرض على الخريطة" : "View on map"}</a></dd></div>
+                        )}
+                        <div><dt>{ar ? "الدفع" : "Payment"}</dt><dd>{o.payment?.method === "cash" ? t("cart_cash") : o.payment?.method === "card" ? (ar ? "بطاقة بنكية" : "Card") : t("cart_bank")}</dd></div>
+                        <div className="mo-sum"><dt>{ar ? "المجموع" : "Total"}</dt><dd>{fmt(o.totals?.grandTotal || 0)}</dd></div>
+                      </dl>
+
+                      <div className="mo-actions">
+                        <button onClick={() => reorder(o)} className="btn-ink">{ar ? "اطلبه مرة تانية" : "Order again"}</button>
+                        <button onClick={() => reorder(o, pickedFor(o))} disabled={!pickedFor(o).length} className="btn-line">{ar ? "أضف المختار للسلة" : "Add selected to cart"}</button>
+                        <button onClick={() => setInvoiceFor(o)} className="btn-line">{ar ? "الفاتورة" : "Invoice"}</button>
+                        {o.trackToken && (
+                          <Link to={`/track/${encodeURIComponent(o.id)}?t=${encodeURIComponent(o.trackToken)}`} className="btn-line"><ITruck size={16} /> {ar ? "تتبّع الطلب" : "Track order"}</Link>
+                        )}
+                        <a href={`https://wa.me/${storeWa}?text=${encodeURIComponent((ar ? "استفسار عن الطلب " : "About order ") + (o.id || ""))}`} target="_blank" rel="noreferrer" className="btn-line"><IWhatsApp size={16} /> {ar ? "استفسار عن الطلب" : "Ask about this order"}</a>
+                      </div>
+                    </div>
+                  )}
+                </article>
               );
             })}
           </div>
         )}
       </main>
+
+      {invoiceFor && <InvoiceModal order={invoiceFor} store={storeSettings} onClose={() => setInvoiceFor(null)} />}
+
+      <style>{`
+        .mo { max-width: 920px; margin: 0 auto; padding: clamp(28px, 5vw, 56px) clamp(16px, 4vw, 32px) 80px; }
+        .mo-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin: 12px 0 36px; }
+        .mo-head h1 { font-size: clamp(34px, 5.5vw, 60px); line-height: 1.15; margin: 0; }
+        .mo-head span { color: var(--text-2); font-size: 13px; padding-bottom: 10px; }
+        .mo-list { display: grid; gap: 14px; }
+        .mo-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; transition: border-color .25s; }
+        .mo-card:hover, .mo-card.is-open { border-color: var(--line-strong); }
+        .mo-top { width: 100%; display: flex; align-items: center; gap: 18px; padding: 20px 22px; background: none; border: none; cursor: pointer; text-align: start; font-family: inherit; color: inherit; }
+        .mo-meta { flex: 1; min-width: 0; }
+        .mo-id { font-weight: 600; font-size: 15px; letter-spacing: .02em; }
+        .mo-date { color: var(--text-3); font-size: 12px; margin-top: 4px; }
+        .mo-thumbs { display: flex; }
+        .mo-thumbs img { width: 40px; height: 50px; object-fit: cover; border-radius: 3px; border: 2px solid var(--surface); margin-inline-start: -10px; background: var(--surface-2); }
+        .mo-thumbs img:first-child { margin-inline-start: 0; }
+        .mo-status { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 500; padding: 5px 11px; border-radius: var(--radius); white-space: nowrap; }
+        .mo-status i { width: 6px; height: 6px; border-radius: 50%; }
+        .mo-total { font-weight: 600; font-size: 16px; min-width: 90px; text-align: end; }
+        .mo-chev { color: var(--text-3); transition: transform .3s var(--ease); display: flex; }
+        .mo-card.is-open .mo-chev { transform: rotate(180deg); }
+        .mo-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 0 22px 20px; }
+        .mo-bar { display: block; height: 2px; background: var(--line); border-radius: 2px; position: relative; overflow: hidden; }
+        .mo-step.is-done .mo-bar { background: var(--text); }
+        .mo-lbl { display: block; font-size: 11px; color: var(--text-3); margin-top: 8px; }
+        .mo-step.is-done .mo-lbl { color: var(--text); }
+        .mo-body { border-top: 1px solid var(--line); padding: 8px 22px 22px; animation: moIn .35s var(--ease); }
+        @keyframes moIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+        .mo-item { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+        .mo-img { width: 52px; height: 64px; border-radius: 3px; overflow: hidden; background: var(--surface-2); flex-shrink: 0; }
+        .mo-img img { width: 100%; height: 100%; object-fit: cover; }
+        .mo-name { font-weight: 500; font-size: 14px; }
+        .mo-sub { color: var(--text-3); font-size: 12px; margin-top: 4px; }
+        .mo-sw { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-inline-end: 4px; vertical-align: middle; border: 1px solid var(--line-strong); }
+        .mo-price { font-weight: 500; font-size: 14px; }
+        .mo-rows { margin: 10px 0 0; }
+        .mo-rows > div { display: flex; gap: 20px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+        .mo-rows dt { width: 90px; flex-shrink: 0; color: var(--text-3); }
+        .mo-rows dd { margin: 0; color: var(--text); flex: 1; }
+        .mo-rows small { display: block; color: var(--text-3); margin-top: 4px; }
+        .mo-sum { border-bottom: none !important; font-size: 15px !important; }
+        .mo-sum dd { font-weight: 600; }
+        .mo-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+        .mo-actions > * { flex: 1 1 180px; justify-content: center; }
+        .mo-empty { text-align: center; padding: 64px 20px; color: var(--text-3); display: flex; flex-direction: column; align-items: center; gap: 12px; border-top: 1px solid var(--line); }
+        .mo-empty h3 { font-size: 26px; color: var(--text); margin: 6px 0 0; }
+        .mo-empty p { margin: 0 0 10px; }
+        @media (max-width: 640px) {
+          .mo-top { flex-wrap: wrap; gap: 10px 14px; padding: 18px; }
+          .mo-meta { flex-basis: calc(100% - 40px); }
+          .mo-thumbs { order: 3; }
+          .mo-status { order: 4; }
+          .mo-total { order: 5; margin-inline-start: auto; min-width: 0; }
+          .mo-chev { order: 2; }
+          .mo-steps { padding: 0 18px 18px; }
+          .mo-lbl { font-size: 10px; }
+          .mo-body { padding: 4px 18px 18px; }
+        }
+      `}</style>
     </div>
   );
 }

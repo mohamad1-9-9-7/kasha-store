@@ -61,6 +61,11 @@ export async function uploadMultiple(files, onEachProgress = () => {}) {
  * @param {object} opts  { w?, h?, q?, format? }
  * @returns {string}     Transformed URL, or original if not Cloudinary
  */
+/** True for dummy placeholder services (placehold.co etc.): treat them as "no photo". */
+export const isPlaceholderImg = (url) => !url || /placehold\.co|placeholder\.com|via\.placeholder|dummyimage\.com/i.test(String(url));
+/** First real photo of a product, or "". */
+export const realImages = (p) => [p?.image, ...(Array.isArray(p?.images) ? p.images : [])].filter((u, i, a) => u && !isPlaceholderImg(u) && a.indexOf(u) === i);
+
 export function cldOptimize(url, opts = {}) {
   if (!url || typeof url !== "string") return url;
   if (!/res\.cloudinary\.com\/.+\/image\/upload\//.test(url)) return url;
@@ -73,4 +78,24 @@ export function cldOptimize(url, opts = {}) {
   if (opts.h) tx.push(`h_${opts.h}`);
   if (opts.w && opts.h) tx.push("c_fill", "g_auto");
   return url.replace("/image/upload/", `/image/upload/${tx.join(",")}/`);
+}
+
+/**
+ * Shrink a phone photo before upload (often 4–8 MB → ~300 KB).
+ * Longest side max px, JPEG. Returns the original file if anything fails.
+ */
+export async function compressImage(file, max = 1600, quality = 0.85) {
+  try {
+    if (!file?.type?.startsWith("image/") || file.type === "image/gif") return file;
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", quality));
+    return blob && blob.size < file.size ? new File([blob], "photo.jpg", { type: "image/jpeg" }) : file;
+  } catch {
+    return file;
+  }
 }

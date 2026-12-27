@@ -6,6 +6,8 @@ import { T } from "../i18n";
 import { CartContext } from "../context/CartContext";
 import { useWishlist } from "../context/WishlistContext";
 import { useToast } from "../context/ToastContext";
+import { IBookmark } from "./ui/icons";
+import LikeButton from "./LikeButton";
 
 export default function QuickView({ product, onClose }) {
   const { lang } = useLang();
@@ -43,8 +45,30 @@ export default function QuickView({ product, onClose }) {
       toast?.(lang === "ar" ? "اختر كل الخيارات" : "Select all options", "warning");
       return;
     }
-    addToCart({ ...product, selectedVariants }, qty);
-    toast?.(lang === "ar" ? "✅ أُضيف للسلة" : "✅ Added to cart", "success");
+    // Same cart line as the product page: the chosen options are listed, and the price
+    // includes their extra price (the server charges the same amount).
+    const variantSummary = [];
+    let extra = 0;
+    (product.variants || []).forEach((g, gi) => {
+      const gid = g.id ?? `g-${gi}`;
+      (g.options || []).forEach((o, oi) => {
+        const oid = o.id ?? `o-${gi}-${oi}`;
+        if (selectedVariants[gid] === oid) {
+          variantSummary.push({ group: g.name, value: o.label, hex: o.hex });
+          extra += Number(o.priceAdj) || 0;
+        }
+      });
+    });
+    addToCart({
+      id: product.id,
+      name: product.name,
+      nameEn: product.nameEn,
+      price: (Number.isFinite(price) ? price : 0) + extra,
+      image: product.image || product.images?.[0] || "",
+      category: product.category || "",
+      variantSummary,
+    }, qty);
+    toast?.(lang === "ar" ? "أُضيف للسلة" : "Added to cart", "success");
     onClose();
   };
 
@@ -60,25 +84,24 @@ export default function QuickView({ product, onClose }) {
         .qv-box{animation: qvIn .25s ease}
       `}</style>
       <div className="qv-box" onClick={e => e.stopPropagation()} style={{
-        background: "#fff", borderRadius: 20, maxWidth: 860, width: "100%", maxHeight: "90vh",
+        background: "var(--surface)", border: "1px solid var(--line)", borderRadius: "var(--radius)", maxWidth: 860, position: "relative", width: "100%", maxHeight: "90vh",
         overflow: "auto", boxShadow: "0 24px 64px rgba(0,0,0,.3)",
-        display: "grid", gridTemplateColumns: "1fr 1fr", gap: 0, fontFamily: "'Tajawal',sans-serif",
+        display: "grid", gridTemplateColumns: "1fr 1fr", gap: 0, fontFamily: "var(--font-body)",
       }}>
         {/* إغلاق */}
         <button onClick={onClose} style={{
-          position: "absolute", top: 16, insetInlineEnd: 16, width: 36, height: 36, borderRadius: "50%",
-          background: "#fff", border: "none", cursor: "pointer", fontSize: 18, fontWeight: 800,
-          boxShadow: "0 4px 12px rgba(0,0,0,.15)", zIndex: 2,
+          position: "absolute", top: 16, insetInlineEnd: 16, width: 32, height: 32, borderRadius: "var(--radius)", border: "1px solid var(--line)",
+          background: "var(--surface)", cursor: "pointer", fontSize: 16, color: "var(--text)", zIndex: 2,
         }}>×</button>
 
         {/* صور */}
-        <div style={{ padding: 16, background: "#F8FAFC" }}>
-          <div style={{ borderRadius: 14, overflow: "hidden", background: "#fff", aspectRatio: "1/1", position: "relative" }}>
+        <div style={{ background: "var(--surface-2)", borderInlineEnd: "1px solid var(--line)" }}>
+          <div style={{ overflow: "hidden", background: "var(--surface-2)", aspectRatio: "1/1", position: "relative" }}>
             <img src={imgs[activeImg] || "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='500' height='500'%3E%3Crect fill='%23F1F5F9' width='100%25' height='100%25'/%3E%3Ctext x='50%25' y='50%25' font-size='120' text-anchor='middle' dy='.3em'%3E%F0%9F%93%A6%3C/text%3E%3C/svg%3E"} alt={prodName(product)}
               style={{ width: "100%", height: "100%", objectFit: "cover" }}
               onError={e => { e.currentTarget.onerror = null; e.currentTarget.style.display = "none"; }} />
             {pct && (
-              <span style={{ position: "absolute", top: 12, insetInlineEnd: 12, background: "#EF4444", color: "#fff", borderRadius: 999, padding: "4px 11px", fontWeight: 800, fontSize: 13 }}>
+              <span style={{ position: "absolute", top: 12, insetInlineEnd: 12, background: "var(--accent)", color: "var(--on-ink)", borderRadius: "var(--radius)", padding: "4px 11px", fontWeight: 600, fontSize: 13 }}>
                 -{pct}%
               </span>
             )}
@@ -87,8 +110,8 @@ export default function QuickView({ product, onClose }) {
             <div style={{ display: "flex", gap: 8, marginTop: 10, overflowX: "auto" }}>
               {imgs.map((u, i) => (
                 <button key={i} onClick={() => setActiveImg(i)} style={{
-                  flexShrink: 0, width: 56, height: 56, borderRadius: 10, overflow: "hidden",
-                  border: `2px solid ${activeImg === i ? "#6366F1" : "#E2E8F0"}`, cursor: "pointer", padding: 0, background: "#fff",
+                  flexShrink: 0, width: 56, height: 56, borderRadius: "var(--radius)", overflow: "hidden",
+                  border: `2px solid ${activeImg === i ? "var(--text)" : "var(--line)"}`, cursor: "pointer", padding: 0, background: "var(--surface)",
                 }}>
                   <img src={u} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                 </button>
@@ -99,26 +122,26 @@ export default function QuickView({ product, onClose }) {
 
         {/* تفاصيل */}
         <div style={{ padding: 24, display: "flex", flexDirection: "column", gap: 12 }}>
-          {product.brand && <div style={{ fontSize: 11, fontWeight: 800, color: "#16A34A", textTransform: "uppercase" }}>{product.brand}</div>}
-          <h2 style={{ margin: 0, fontSize: 22, fontWeight: 900, color: "#0F172A", lineHeight: 1.3 }}>{prodName(product)}</h2>
+          {product.brand && <div style={{ fontSize: 11, fontWeight: 600, color: "var(--accent)", textTransform: "uppercase", letterSpacing: ".14em" }}>{product.brand}</div>}
+          <h2 style={{ margin: 0, fontFamily: "var(--font-display)", fontSize: 26, fontWeight: 600, color: "var(--text)", lineHeight: 1.25 }}>{prodName(product)}</h2>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span style={{ fontWeight: 900, fontSize: 26, color: "#6366F1" }}>{fmtPrice(price)}</span>
-            {pct && <span style={{ textDecoration: "line-through", fontSize: 16, color: "#94A3B8" }}>{fmtPrice(old)}</span>}
+            <span style={{ fontWeight: 600, fontSize: 20, color: "var(--accent)" }}>{fmtPrice(price)}</span>
+            {pct && <span style={{ textDecoration: "line-through", fontSize: 16, color: "var(--text-3)" }}>{fmtPrice(old)}</span>}
           </div>
 
           {soldOut ? (
-            <span style={{ display: "inline-block", width: "fit-content", background: "#FEF2F2", color: "#B91C1C", borderRadius: 10, padding: "5px 12px", fontWeight: 800, fontSize: 13 }}>
+            <span style={{ display: "inline-block", width: "fit-content", background: "var(--bad-bg)", color: "var(--bad)", borderRadius: "var(--radius)", padding: "5px 12px", fontWeight: 600, fontSize: 13 }}>
               {t("prod_sold_out")}
             </span>
           ) : stock > 0 ? (
-            <span style={{ display: "inline-block", width: "fit-content", background: "#ECFDF5", color: "#047857", borderRadius: 10, padding: "5px 12px", fontWeight: 800, fontSize: 13 }}>
-              {stock <= (product.lowStockThreshold || 5) ? `🔥 ${lang === "ar" ? `بقي ${stock} فقط!` : `Only ${stock} left!`}` : t("prod_in_stock")}
+            <span style={{ display: "inline-block", width: "fit-content", background: "var(--ok-bg)", color: "var(--ok)", borderRadius: "var(--radius)", padding: "5px 12px", fontWeight: 600, fontSize: 13 }}>
+              {stock <= (product.lowStockThreshold || 5) ? `${lang === "ar" ? `بقي ${stock} فقط!` : `Only ${stock} left!`}` : t("prod_in_stock")}
             </span>
           ) : null}
 
           {prodDesc(product) && (
-            <p style={{ margin: 0, color: "#475569", fontSize: 14, lineHeight: 1.6, maxHeight: 100, overflow: "auto" }}>
+            <p style={{ margin: 0, color: "var(--text-2)", fontSize: 14, lineHeight: 1.6, maxHeight: 100, overflow: "auto" }}>
               {prodDesc(product)}
             </p>
           )}
@@ -128,7 +151,7 @@ export default function QuickView({ product, onClose }) {
             const gid = g.id ?? `g-${gi}`;
             return (
               <div key={gid}>
-                <div style={{ fontSize: 12, fontWeight: 800, color: "#334155", marginBottom: 6 }}>{g.name}</div>
+                <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-2)", marginBottom: 6 }}>{g.name}</div>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   {(g.options || []).map((o, oi) => {
                     const oid = o.id ?? `o-${gi}-${oi}`;
@@ -136,9 +159,9 @@ export default function QuickView({ product, onClose }) {
                     return (
                       <button key={oid} onClick={() => setSelectedVariants(s => ({ ...s, [gid]: oid }))}
                         style={{
-                          padding: "6px 12px", background: active ? "#6366F1" : "#F1F5F9",
-                          color: active ? "#fff" : "#334155", border: "none", borderRadius: 999,
-                          fontSize: 12, fontWeight: 800, cursor: "pointer", fontFamily: "'Tajawal',sans-serif",
+                          padding: "6px 12px", background: active ? "var(--ink)" : "var(--surface-2)",
+                          color: active ? "var(--on-ink)" : "var(--text-2)", border: "none", borderRadius: "var(--radius)",
+                          fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "var(--font-body)",
                         }}>
                         {g.type === "color" && o.hex && <span style={{ display: "inline-block", width: 12, height: 12, borderRadius: "50%", background: o.hex, marginInlineEnd: 6, verticalAlign: "middle", border: "1px solid #fff" }} />}
                         {o.label}
@@ -152,13 +175,13 @@ export default function QuickView({ product, onClose }) {
 
           {/* الكمية */}
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ fontSize: 12, fontWeight: 800, color: "#334155" }}>{t("prod_qty")}</span>
-            <div style={{ display: "inline-flex", alignItems: "center", background: "#F1F5F9", borderRadius: 10, overflow: "hidden" }}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-2)" }}>{t("prod_qty")}</span>
+            <div style={{ display: "inline-flex", alignItems: "center", border: "1px solid var(--line)", borderRadius: "var(--radius)", overflow: "hidden" }}>
               <button onClick={() => setQty(q => Math.max(1, q - 1))}
-                style={{ width: 32, height: 32, border: "none", background: "transparent", cursor: "pointer", fontSize: 16, fontWeight: 900 }}>−</button>
-              <span style={{ minWidth: 28, textAlign: "center", fontWeight: 800 }}>{qty}</span>
+                style={{ width: 32, height: 32, border: "none", background: "transparent", cursor: "pointer", fontSize: 16, fontWeight: 600 }}>−</button>
+              <span style={{ minWidth: 28, textAlign: "center", fontWeight: 600 }}>{qty}</span>
               <button onClick={() => setQty(q => q + 1)}
-                style={{ width: 32, height: 32, border: "none", background: "transparent", cursor: "pointer", fontSize: 16, fontWeight: 900 }}>+</button>
+                style={{ width: 32, height: 32, border: "none", background: "transparent", cursor: "pointer", fontSize: 16, fontWeight: 600 }}>+</button>
             </div>
           </div>
 
@@ -166,25 +189,26 @@ export default function QuickView({ product, onClose }) {
           <div style={{ display: "flex", gap: 8, marginTop: "auto" }}>
             <button onClick={onAdd} disabled={soldOut}
               style={{
-                flex: 1, background: soldOut ? "#F1F5F9" : "linear-gradient(135deg,#6366F1,#8B5CF6)",
-                color: soldOut ? "#94A3B8" : "#fff", border: "none", borderRadius: 12, padding: "12px",
-                fontWeight: 800, fontSize: 14, cursor: soldOut ? "not-allowed" : "pointer",
-                fontFamily: "'Tajawal',sans-serif",
-                boxShadow: soldOut ? "none" : "0 8px 20px rgba(99,102,241,.35)",
+                flex: 1, background: soldOut ? "var(--surface-2)" : "var(--ink)",
+                color: soldOut ? "var(--text-3)" : "var(--on-ink)", border: "none", borderRadius: "var(--radius)", padding: "12px",
+                fontWeight: 600, fontSize: 14, cursor: soldOut ? "not-allowed" : "pointer",
+                fontFamily: "var(--font-body)",
+                boxShadow: soldOut ? "none" : "0 8px 20px transparent",
               }}>
               {soldOut ? t("prod_unavailable") : t("prod_add")}
             </button>
             <button onClick={() => { toggleWish(product); }} title={lang === "ar" ? "المفضلة" : "Wishlist"}
               style={{
-                width: 46, background: wished ? "#FEF2F2" : "#F1F5F9", border: `2px solid ${wished ? "#EF4444" : "transparent"}`,
-                borderRadius: 12, cursor: "pointer", fontSize: 18,
+                width: 46, background: wished ? "var(--bad-bg)" : "var(--surface-2)", border: `2px solid ${wished ? "var(--bad)" : "transparent"}`,
+                borderRadius: "var(--radius)", cursor: "pointer", fontSize: 18,
               }}>
-              {wished ? "❤️" : "🤍"}
+              <IBookmark size={18} filled={wished} />
             </button>
+            <LikeButton productId={product.id} size="detail" />
             <Link to={`/product/${product.id}`} onClick={onClose}
               style={{
-                background: "#F1F5F9", color: "#334155", borderRadius: 12, padding: "12px 14px",
-                fontWeight: 800, fontSize: 13, textDecoration: "none", display: "inline-flex", alignItems: "center",
+                background: "var(--surface-2)", color: "var(--text-2)", borderRadius: "var(--radius)", padding: "12px 14px",
+                fontWeight: 600, fontSize: 13, textDecoration: "none", display: "inline-flex", alignItems: "center",
               }}>
               {lang === "ar" ? "التفاصيل ←" : "Details →"}
             </Link>

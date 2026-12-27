@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
 import { fmt } from "../Theme";
+import { useNavigate } from "react-router-dom";
 
 /**
  * InvoiceModal — عرض فاتورة بعد إتمام الطلب
@@ -11,6 +12,7 @@ import { fmt } from "../Theme";
 export default function InvoiceModal({ order, store, onClose }) {
   const invoiceRef = useRef(null);
   const [downloading, setDownloading] = useState(false);
+  const navigate = useNavigate();
 
   if (!order) return null;
 
@@ -64,7 +66,7 @@ export default function InvoiceModal({ order, store, onClose }) {
     title.textContent = `فاتورة ${order.id}`;
     doc.head.appendChild(title);
     const style = doc.createElement("style");
-    style.textContent = `body{font-family:'Tajawal',Arial,sans-serif;margin:0;padding:20px}@media print{body{padding:0}}`;
+    style.textContent = `body{font-family:'IBM Plex Sans Arabic',Arial,sans-serif;margin:0;padding:20px}@media print{body{padding:0}}`;
     doc.head.appendChild(style);
     const cloned = doc.importNode(invoiceRef.current, true);
     doc.body.appendChild(cloned);
@@ -84,47 +86,59 @@ export default function InvoiceModal({ order, store, onClose }) {
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          background: "#fff", borderRadius: 16, maxWidth: 720, width: "100%",
+          background: "#fff", borderRadius: 3, maxWidth: 720, width: "100%",
           maxHeight: "92vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,.3)",
         }}
       >
         {/* أزرار التحكم */}
         <div style={{
           position: "sticky", top: 0, background: "#fff", padding: "14px 20px",
-          borderBottom: "1px solid #E2E8F0", display: "flex", gap: 10, alignItems: "center",
+          borderBottom: "1px solid #E5DFD6", display: "flex", gap: 10, alignItems: "center",
           justifyContent: "space-between", zIndex: 2,
         }}>
-          <div style={{ fontWeight: 900, fontSize: 16, color: "#0F172A" }}>
-            🧾 فاتورة الطلب
+          <div style={{ fontWeight: 700, fontSize: 16, color: "#141414" }}>
+            فاتورة الطلب
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {order.trackToken && (
+              <button
+                onClick={() => { onClose?.(); navigate(`/track/${encodeURIComponent(order.id)}?t=${encodeURIComponent(order.trackToken)}`); }}
+                style={{
+                  background: "#EFEAE2", color: "#141414",
+                  border: "none", borderRadius: 3, padding: "8px 16px", fontWeight: 600,
+                  fontSize: 13, cursor: "pointer", fontFamily: "'Tajawal',sans-serif",
+                }}
+              >
+                تتبّع الطلب
+              </button>
+            )}
             <button
               onClick={downloadPDF}
               disabled={downloading}
               style={{
-                background: "linear-gradient(135deg,#6366F1,#8B5CF6)", color: "#fff",
-                border: "none", borderRadius: 10, padding: "8px 16px", fontWeight: 800,
+                background: "#8B3A2C", color: "#fff",
+                border: "none", borderRadius: 3, padding: "8px 16px", fontWeight: 600,
                 fontSize: 13, cursor: downloading ? "wait" : "pointer",
                 fontFamily: "'Tajawal',sans-serif",
               }}
             >
-              {downloading ? "⏳ جاري التنزيل..." : "📥 تنزيل PDF"}
+              {downloading ? "جاري التنزيل..." : "تنزيل PDF"}
             </button>
             <button
               onClick={printInvoice}
               style={{
-                background: "#F1F5F9", color: "#334155",
-                border: "none", borderRadius: 10, padding: "8px 16px", fontWeight: 800,
+                background: "#EFEAE2", color: "#3A3A3A",
+                border: "none", borderRadius: 3, padding: "8px 16px", fontWeight: 600,
                 fontSize: 13, cursor: "pointer", fontFamily: "'Tajawal',sans-serif",
               }}
             >
-              🖨️ طباعة
+              طباعة
             </button>
             <button
               onClick={onClose}
               style={{
-                background: "#FEF2F2", color: "#EF4444",
-                border: "none", borderRadius: 10, padding: "8px 14px", fontWeight: 800,
+                background: "#FEF2F2", color: "#A8392B",
+                border: "none", borderRadius: 3, padding: "8px 14px", fontWeight: 600,
                 fontSize: 16, cursor: "pointer",
               }}
             >
@@ -137,43 +151,56 @@ export default function InvoiceModal({ order, store, onClose }) {
         <div
           ref={invoiceRef}
           style={{
-            padding: "32px 28px", fontFamily: "'Tajawal',Arial,sans-serif",
-            direction: "rtl", color: "#0F172A", background: "#fff",
+            padding: "32px 28px", fontFamily: "'IBM Plex Sans Arabic',Arial,sans-serif",
+            direction: "rtl", color: "#141414", background: "#fff",
           }}
         >
           {/* رأس الفاتورة */}
           <div style={{
             display: "flex", justifyContent: "space-between", alignItems: "flex-start",
-            borderBottom: "3px solid #6366F1", paddingBottom: 20, marginBottom: 20,
+            borderBottom: "2px solid #141414", paddingBottom: 20, marginBottom: 20,
           }}>
             <div>
-              <div style={{ fontSize: 28, fontWeight: 900, color: "#6366F1", marginBottom: 4 }}>
+              <div style={{ fontFamily: "'Noto Naskh Arabic', serif", fontSize: 28, fontWeight: 700, color: "#141414", lineHeight: 1.1 }}>
                 {store?.storeName || "كشخة"}
               </div>
+              <div style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: 12, letterSpacing: ".25em", color: "#8B3A2C", fontWeight: 600, marginBottom: 8 }}>
+                {(store?.storeNameEn || "KASHKHA").toUpperCase()}
+              </div>
+              {store?.legalName && (
+                <div style={{ fontSize: 12, color: "#3A3A3A", fontWeight: 700 }}>{store.legalName}</div>
+              )}
+              {store?.trn && (
+                <div style={{ fontSize: 12, color: "#3A3A3A" }}>الرقم الضريبي (TRN): <span style={{ direction: "ltr", fontWeight: 700 }}>{store.trn}</span></div>
+              )}
+              {store?.tradeLicense && (
+                <div style={{ fontSize: 12, color: "#6B6B6B" }}>رقم الرخصة التجارية: <span style={{ direction: "ltr" }}>{store.tradeLicense}</span></div>
+              )}
               {store?.storeAddress && (
-                <div style={{ fontSize: 12, color: "#64748B", marginTop: 4 }}>📍 {store.storeAddress}</div>
+                <div style={{ fontSize: 12, color: "#6B6B6B", marginTop: 4 }}>{store.storeAddress}</div>
               )}
               {store?.whatsapp && (
-                <div style={{ fontSize: 12, color: "#64748B", direction: "ltr", textAlign: "right" }}>📱 {store.whatsapp}</div>
+                <div style={{ fontSize: 12, color: "#6B6B6B", direction: "ltr", textAlign: "right" }}>{store.whatsapp}</div>
               )}
-              {store?.storeEmail && (
-                <div style={{ fontSize: 12, color: "#64748B", direction: "ltr", textAlign: "right" }}>✉️ {store.storeEmail}</div>
+              {store?.contactEmail && (
+                <div style={{ fontSize: 12, color: "#6B6B6B", direction: "ltr", textAlign: "right" }}>{store.contactEmail}</div>
               )}
             </div>
             <div style={{ textAlign: "left" }}>
-              <div style={{ fontSize: 22, fontWeight: 900, color: "#0F172A" }}>فاتورة</div>
-              <div style={{ fontSize: 12, color: "#64748B", marginTop: 6 }}>رقم الطلب</div>
-              <div style={{ fontSize: 14, fontWeight: 800, color: "#6366F1", direction: "ltr" }}>{order.id}</div>
-              <div style={{ fontSize: 12, color: "#64748B", marginTop: 8 }}>التاريخ</div>
+              <div style={{ fontSize: 22, fontWeight: 700, color: "#141414" }}>{store?.trn ? "فاتورة ضريبية" : "فاتورة"}</div>
+              {store?.trn && <div style={{ fontSize: 11, color: "#6B6B6B", direction: "ltr" }}>Tax Invoice</div>}
+              <div style={{ fontSize: 12, color: "#6B6B6B", marginTop: 6 }}>رقم الطلب</div>
+              <div style={{ fontSize: 14, fontWeight: 600, color: "#141414", direction: "ltr" }}>{order.id}</div>
+              <div style={{ fontSize: 12, color: "#6B6B6B", marginTop: 8 }}>التاريخ</div>
               <div style={{ fontSize: 13, fontWeight: 700 }}>{dateStr}</div>
             </div>
           </div>
 
           {/* بيانات العميل */}
           <div style={{
-            background: "#F8FAFC", borderRadius: 12, padding: "16px 20px", marginBottom: 20,
+            background: "#F6F3EE", border: "1px solid #E5DFD6", borderRadius: 3, padding: "16px 20px", marginBottom: 20,
           }}>
-            <div style={{ fontSize: 13, fontWeight: 800, color: "#6366F1", marginBottom: 10 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: "#141414", marginBottom: 10 }}>
               بيانات العميل
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, fontSize: 13 }}>
@@ -189,11 +216,11 @@ export default function InvoiceModal({ order, store, onClose }) {
             width: "100%", borderCollapse: "collapse", marginBottom: 20, fontSize: 13,
           }}>
             <thead>
-              <tr style={{ background: "#6366F1", color: "#fff" }}>
-                <th style={{ padding: "10px 12px", textAlign: "right", fontWeight: 800 }}>المنتج</th>
-                <th style={{ padding: "10px 12px", textAlign: "center", fontWeight: 800, width: 60 }}>الكمية</th>
-                <th style={{ padding: "10px 12px", textAlign: "left", fontWeight: 800, width: 90 }}>السعر</th>
-                <th style={{ padding: "10px 12px", textAlign: "left", fontWeight: 800, width: 100 }}>المجموع</th>
+              <tr style={{ background: "#F6F3EE", color: "#555", borderBottom: "1px solid #DDD" }}>
+                <th style={{ padding: "10px 12px", textAlign: "right", fontWeight: 600 }}>المنتج</th>
+                <th style={{ padding: "10px 12px", textAlign: "center", fontWeight: 600, width: 60 }}>الكمية</th>
+                <th style={{ padding: "10px 12px", textAlign: "left", fontWeight: 600, width: 90 }}>السعر</th>
+                <th style={{ padding: "10px 12px", textAlign: "left", fontWeight: 600, width: 100 }}>المجموع</th>
               </tr>
             </thead>
             <tbody>
@@ -201,11 +228,11 @@ export default function InvoiceModal({ order, store, onClose }) {
                 const qty = Number(it.qty) || 1;
                 const price = Number(it.price) || 0;
                 return (
-                  <tr key={idx} style={{ borderBottom: "1px solid #E2E8F0" }}>
+                  <tr key={idx} style={{ borderBottom: "1px solid #EAEAEA" }}>
                     <td style={{ padding: "10px 12px" }}>
                       <div style={{ fontWeight: 700 }}>{it.name}</div>
                       {it.variantSummary?.length > 0 && (
-                        <div style={{ fontSize: 11, color: "#64748B", marginTop: 2 }}>
+                        <div style={{ fontSize: 11, color: "#6B6B6B", marginTop: 2 }}>
                           {it.variantSummary.map(v => `${v.group}: ${v.value}`).join(" - ")}
                         </div>
                       )}
@@ -226,19 +253,19 @@ export default function InvoiceModal({ order, store, onClose }) {
                 <div style={row}><span>المجموع الفرعي</span><span>{fmt(t.subtotal)}</span></div>
               )}
               {t.couponDiscount > 0 && (
-                <div style={{ ...row, color: "#10B981" }}>
+                <div style={{ ...row, color: "#8B3A2C" }}>
                   <span>خصم الكوبون {t.couponCode ? `(${t.couponCode})` : ""}</span>
                   <span>-{fmt(t.couponDiscount)}</span>
                 </div>
               )}
               {t.pointsDiscount > 0 && (
-                <div style={{ ...row, color: "#A855F7" }}>
+                <div style={{ ...row, color: "#665F57" }}>
                   <span>خصم النقاط</span>
                   <span>-{fmt(t.pointsDiscount)}</span>
                 </div>
               )}
               {t.bundleDiscount > 0 && (
-                <div style={{ ...row, color: "#10B981" }}>
+                <div style={{ ...row, color: "#8B3A2C" }}>
                   <span>خصم الباندل ({t.bundleTier}%)</span>
                   <span>-{fmt(t.bundleDiscount)}</span>
                 </div>
@@ -256,8 +283,8 @@ export default function InvoiceModal({ order, store, onClose }) {
                 </div>
               )}
               <div style={{
-                ...row, fontSize: 17, fontWeight: 900, color: "#6366F1",
-                borderTop: "2px solid #6366F1", paddingTop: 10, marginTop: 6,
+                ...row, fontSize: 17, fontWeight: 700, color: "#141414",
+                borderTop: "2px solid #141414", paddingTop: 10, marginTop: 6,
               }}>
                 <span>الإجمالي</span>
                 <span>{fmt(t.grandTotal)}</span>
@@ -268,20 +295,20 @@ export default function InvoiceModal({ order, store, onClose }) {
           {/* طريقة الدفع */}
           {order.payment && (
             <div style={{
-              background: "#FFFBEB", border: "1.5px solid #FDE68A", borderRadius: 10,
-              padding: "10px 14px", fontSize: 12, color: "#92400E",
+              background: "#F6F3EE", border: "1px solid #E5DFD6", borderRadius: 3,
+              padding: "10px 14px", fontSize: 12, color: "#665F57",
             }}>
-              <b>طريقة الدفع:</b> {order.payment.method === "cash" ? "الدفع عند الاستلام" : "تحويل بنكي"}
+              <b>طريقة الدفع:</b> {order.payment.method === "cash" ? "الدفع عند الاستلام" : order.payment.method === "card" ? "بطاقة بنكية" : "تحويل بنكي"}
               {order.payment.transferRef && <span> — مرجع: <span style={{ direction: "ltr" }}>{order.payment.transferRef}</span></span>}
             </div>
           )}
 
           {/* تذييل */}
           <div style={{
-            marginTop: 28, paddingTop: 16, borderTop: "1px dashed #E2E8F0",
-            textAlign: "center", fontSize: 12, color: "#94A3B8",
+            marginTop: 28, paddingTop: 16, borderTop: "1px dashed #E5DFD6",
+            textAlign: "center", fontSize: 12, color: "#999999",
           }}>
-            شكراً لتسوقك من {store?.storeName || "كشخة"} 💜
+            شكراً لتسوقك من {store?.storeName || "كشخة"}
           </div>
         </div>
       </div>

@@ -1,42 +1,128 @@
 const nodemailer = require("nodemailer");
+const { pool } = require("../db");
 
-/**
- * SMTP env vars (all optional — if any missing, email is silently skipped):
+/*
+ * Outgoing email. The account is set from the admin panel
+ * (Settings → Email) and stored in the settings row. The env vars below are
+ * only a fallback for installs that set them before the panel existed:
  *   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_SECURE
  *
- * Example for Gmail app-password:
- *   SMTP_HOST=smtp.gmail.com
- *   SMTP_PORT=465
- *   SMTP_SECURE=true
- *   SMTP_USER=store@gmail.com
- *   SMTP_PASS=xxxx xxxx xxxx xxxx
- *   SMTP_FROM="كشخة <store@gmail.com>"
+ * Two providers:
+ *   smtp   — any mailbox (Gmail app password, Outlook, Zoho, Hostinger, …)
+ *   resend — resend.com HTTP API (just an API key, no SMTP)
  */
 
+const CACHE_MS = 15_000;
+let _settings = null;
+let _settingsAt = 0;
+
+async function loadSettings() {
+  if (_settings && Date.now() - _settingsAt < CACHE_MS) return _settings;
+  try {
+    const { rows } = await pool.query("SELECT data FROM settings WHERE id = 'main'");
+    _settings = rows[0]?.data || {};
+  } catch {
+    _settings = _settings || {};
+  }
+  _settingsAt = Date.now();
+  return _settings;
+}
+
+/** Call after the settings row changes so the next email uses the new account. */
+function invalidate() {
+  _settings = null;
+  _transporter = null;
+  _transporterKey = "";
+}
+
+/** The active email account, from the panel first and env second. */
+async function getConfig() {
+  const s = await loadSettings();
+  const provider = s.emailProvider === "resend" ? "resend" : "smtp";
+  const fromName = (s.emailFromName || s.storeName || "").trim();
+
+  if (provider === "resend") {
+    const key = (s.resendApiKey || "").trim();
+    const fromEmail = (s.emailFromAddress || "").trim();
+    if (!key || !fromEmail) return null;
+    return { provider, key, fromEmail, fromName, replyTo: s.contactEmail || "" };
+  }
+
+  const host = (s.smtpHost || process.env.SMTP_HOST || "").trim();
+  const user = (s.smtpUser || process.env.SMTP_USER || "").trim();
+  const pass = s.smtpPass || process.env.SMTP_PASS || "";
+  if (!host || !user || !pass) return null;
+  const port = Number(s.smtpPort || process.env.SMTP_PORT) || 587;
+  const secure = s.smtpHost
+    ? (s.smtpSecure === undefined ? port === 465 : !!s.smtpSecure)
+    : String(process.env.SMTP_SECURE || "").toLowerCase() === "true" || port === 465;
+  const fromEmail = (s.emailFromAddress || "").trim() || user;
+  const envFrom = !s.smtpHost && process.env.SMTP_FROM;
+  return { provider, host, port, secure, user, pass, fromEmail, fromName, envFrom, replyTo: s.contactEmail || "" };
+}
+
 let _transporter = null;
-function getTransporter() {
-  if (_transporter) return _transporter;
-  const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_SECURE } = process.env;
-  if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS) return null;
+let _transporterKey = "";
+function smtpTransport(cfg) {
+  const key = [cfg.host, cfg.port, cfg.secure, cfg.user, cfg.pass].join("|");
+  if (_transporter && _transporterKey === key) return _transporter;
   _transporter = nodemailer.createTransport({
-    host: SMTP_HOST,
-    port: Number(SMTP_PORT) || 587,
-    secure: String(SMTP_SECURE || "").toLowerCase() === "true",
-    auth: { user: SMTP_USER, pass: SMTP_PASS },
+    host: cfg.host,
+    port: cfg.port,
+    secure: cfg.secure,
+    auth: { user: cfg.user, pass: cfg.pass },
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
   });
+  _transporterKey = key;
   return _transporter;
 }
 
-function isConfigured() {
-  return !!getTransporter();
+async function isConfigured() {
+  return !!(await getConfig());
 }
 
-async function sendMail({ to, subject, html, text }) {
-  const tr = getTransporter();
-  if (!tr || !to) return { skipped: true };
-  const from = process.env.SMTP_FROM || process.env.SMTP_USER;
+function fromHeader(cfg) {
+  if (cfg.envFrom) return cfg.envFrom;
+  const name = cfg.fromName.replace(/["<>]/g, "");
+  return name ? `"${name}" <${cfg.fromEmail}>` : cfg.fromEmail;
+}
+
+/** Plain-text fallback so spam filters and old clients get something readable. */
+function htmlToText(html) {
+  return String(html || "")
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|tr|h\d)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n\s*\n+/g, "\n\n")
+    .trim();
+}
+
+/**
+ * Send one email. Never throws.
+ * Returns { ok: true } | { ok: false, error } | { skipped: true } (no account set).
+ */
+async function sendMail({ to, subject, html, text, replyTo }) {
+  if (!to) return { skipped: true };
+  const cfg = await getConfig();
+  if (!cfg) return { skipped: true };
+  const plain = text || htmlToText(html);
+  const reply = replyTo || cfg.replyTo || undefined;
   try {
-    const info = await tr.sendMail({ from, to, subject, html, text });
+    if (cfg.provider === "resend") {
+      const r = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${cfg.key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ from: fromHeader(cfg), to: [to], subject, html, text: plain, ...(reply ? { reply_to: reply } : {}) }),
+      });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) return { ok: false, error: body.message || `Resend ${r.status}` };
+      return { ok: true, messageId: body.id };
+    }
+    const info = await smtpTransport(cfg).sendMail({ from: fromHeader(cfg), to, subject, html, text: plain, ...(reply ? { replyTo: reply } : {}) });
     return { ok: true, messageId: info.messageId };
   } catch (e) {
     console.error("sendMail error:", e.message);
@@ -44,63 +130,17 @@ async function sendMail({ to, subject, html, text }) {
   }
 }
 
-// قالب بسيط لإشعار طلب جديد للعميل
-function orderConfirmationHTML(order, storeName = "كشخة") {
-  const items = (order.items || [])
-    .map(it => `<tr>
-      <td style="padding:8px;border-bottom:1px solid #eee">${escapeHtml(it.name)}</td>
-      <td style="padding:8px;border-bottom:1px solid #eee;text-align:center">${Number(it.qty) || 1}</td>
-      <td style="padding:8px;border-bottom:1px solid #eee;text-align:left">${(Number(it.price) || 0).toFixed(2)} د.إ</td>
-    </tr>`)
-    .join("");
-  const t = order.totals || {};
-  const c = order.customer || {};
-  return `
-<!DOCTYPE html>
-<html dir="rtl" lang="ar">
-<head><meta charset="UTF-8" /><title>تأكيد الطلب</title></head>
-<body style="font-family:Tahoma,Arial,sans-serif;background:#F8FAFC;padding:20px;color:#0F172A;margin:0">
-  <div style="max-width:600px;margin:auto;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0">
-    <div style="background:linear-gradient(135deg,#6366F1,#8B5CF6);color:#fff;padding:24px;text-align:center">
-      <div style="font-size:22px;font-weight:900">✅ تم استلام طلبك</div>
-      <div style="font-size:14px;opacity:.9;margin-top:6px">شكراً لك على الشراء من ${escapeHtml(storeName)}</div>
-    </div>
-    <div style="padding:24px">
-      <div style="background:#F8FAFC;border-radius:10px;padding:14px;margin-bottom:20px">
-        <div><b>رقم الطلب:</b> <span style="direction:ltr">${escapeHtml(order.id || "")}</span></div>
-        <div><b>الاسم:</b> ${escapeHtml(c.name || "")}</div>
-        <div><b>الهاتف:</b> <span style="direction:ltr">${escapeHtml(c.phone || "")}</span></div>
-        <div><b>العنوان:</b> ${escapeHtml(c.address || "")}</div>
-      </div>
-      <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:20px">
-        <thead>
-          <tr style="background:#6366F1;color:#fff"><th style="padding:8px;text-align:right">المنتج</th><th style="padding:8px">الكمية</th><th style="padding:8px;text-align:left">السعر</th></tr>
-        </thead>
-        <tbody>${items}</tbody>
-      </table>
-      <div style="text-align:left;font-weight:900;font-size:18px;color:#6366F1">
-        الإجمالي: ${Number(t.grandTotal || 0).toFixed(2)} د.إ
-      </div>
-      <div style="margin-top:20px;padding:14px;background:#ECFDF5;border-radius:10px;font-size:13px;color:#059669">
-        سنتواصل معك قريباً لتأكيد الطلب وموعد التسليم.
-      </div>
-    </div>
-    <div style="padding:16px;text-align:center;font-size:12px;color:#94A3B8;border-top:1px solid #E2E8F0">
-      ${escapeHtml(storeName)} — شكراً لتسوقك معنا 💜
-    </div>
-  </div>
-</body>
-</html>
-  `.trim();
+/** Turn a provider error into a sentence the store owner can act on. */
+function explainError(msg = "") {
+  const m = String(msg);
+  if (/Invalid login|535|Username and Password not accepted|authentication failed|EAUTH/i.test(m))
+    return "الإيميل أو كلمة السر غلط. مع Gmail لازم تستعمل «كلمة سر التطبيقات» مش كلمة سر حسابك.";
+  if (/ENOTFOUND|getaddrinfo/i.test(m)) return "عنوان السيرفر (Host) غلط.";
+  if (/ETIMEDOUT|ECONNREFUSED|timeout|Greeting never received/i.test(m))
+    return "ما قدرنا نوصل للسيرفر. جرّب المنفذ 465 مع SSL، أو 587 بدونه.";
+  if (/wrong version number|SSL routines/i.test(m)) return "إعداد SSL ما بيناسب المنفذ. 465 = SSL مفعّل، 587 = SSL متوقف.";
+  if (/domain is not verified|not verified/i.test(m)) return "الدومين تبع إيميل المرسل لسا مش موثّق عند Resend.";
+  return m;
 }
 
-function escapeHtml(s) {
-  return String(s || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-module.exports = { sendMail, isConfigured, orderConfirmationHTML };
+module.exports = { sendMail, isConfigured, getConfig, invalidate, loadSettings, explainError };

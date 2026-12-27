@@ -11,6 +11,8 @@ import { useCategories } from "../hooks/useCategories";
 import { useProducts } from "../hooks/useProducts";
 import { useSettings } from "../hooks/useSettings";
 import InvoiceModal from "../components/InvoiceModal";
+import { IBox, IBag, ICheck } from "../components/ui/icons";
+import { isPlaceholderImg } from "../utils/cloudinary";
 
 /* ── بيانات الإمارات ── */
 const EMIRATES = [
@@ -25,9 +27,9 @@ const EMIRATES = [
 
 /* ── خصم الباندل (من 2 فأكثر) ── */
 const BUNDLE_TIERS = [
-  { min: 2, pct: 10, emoji: "🔥" },
-  { min: 3, pct: 15, emoji: "💎" },
-  { min: 4, pct: 20, emoji: "🚀" },
+  { min: 2, pct: 10 },
+  { min: 3, pct: 15 },
+  { min: 4, pct: 20 },
 ];
 function bundleDiscount(count) {
   for (let i = BUNDLE_TIERS.length - 1; i >= 0; i--) {
@@ -105,6 +107,13 @@ export default function BundlePage() {
   const user = safeParse("user");
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({ name: "", phone: "", city: "", address: "", notes: "", payMethod: "cash" });
+  const bundlePayOptions = [
+    ...(storeSettings.cashEnabled !== false ? [{ val: "cash", label: isAr ? "دفع عند الاستلام" : "Cash on Delivery" }] : []),
+    ...(storeSettings.bankEnabled !== false ? [{ val: "bank", label: isAr ? "تحويل بنكي" : "Bank Transfer" }] : []),
+  ];
+  useEffect(() => {
+    if (bundlePayOptions.length && !bundlePayOptions.some((o) => o.val === form.payMethod)) setForm((f) => ({ ...f, payMethod: bundlePayOptions[0].val }));
+  }, [storeSettings.cashEnabled, storeSettings.bankEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }));
 
   useEffect(() => {
@@ -118,7 +127,7 @@ export default function BundlePage() {
 
   const submitOrder = async (oneClick = false) => {
     if (!bundle.length) return toast(isAr ? "أضف منتجات للباندل أولاً" : "Add products to bundle first", "error");
-    const f = oneClick ? { name: user?.name, phone: user?.phone, city: EMIRATES.find(e => e.label === user?.city || e.labelEn === user?.city)?.value || form.city, address: user?.address, payMethod: "cash" } : form;
+    const f = oneClick ? { name: user?.name, phone: user?.phone, city: EMIRATES.find(e => e.label === user?.city || e.labelEn === user?.city)?.value || form.city, address: user?.address, payMethod: bundlePayOptions[0]?.val || "cash" } : form;
     if (!f.name || !f.phone || !f.address) return toast(isAr ? "يرجى تعبئة جميع البيانات" : "Please fill in all details", "error");
 
     setLoading(true);
@@ -158,10 +167,10 @@ export default function BundlePage() {
         const vs = (it.variantSummary || []).map(v => `${v.group}: ${v.value}`).join(" - ");
         return `• ${it.name} × ${it.qty}${vs ? ` (${vs})` : ""}`;
       }).join("%0A");
-      const waMsg = `📦 *باندل جديد!*%0Aرقم: ${orderId}%0Aالعميل: ${f.name}%0Aهاتف: ${f.phone}%0A%0Aالمنتجات:%0A${itemsList}%0A%0Aخصم الباندل: ${tier?.pct || 0}%25%0Aالإجمالي: ${fmt(grandTotal)}`;
+      const waMsg = `*باندل جديد!*%0Aرقم: ${orderId}%0Aالعميل: ${f.name}%0Aهاتف: ${f.phone}%0A%0Aالمنتجات:%0A${itemsList}%0A%0Aخصم الباندل: ${tier?.pct || 0}%25%0Aالإجمالي: ${fmt(grandTotal)}`;
       window.open(`https://wa.me/${adminPhone}?text=${waMsg}`, "_blank");
 
-      toast(`✅ ${isAr ? `تم طلب الباندل! ربحت ${earnedPoints} نقطة` : `Bundle ordered! You earned ${earnedPoints} points`}`, "success");
+      toast(`${isAr ? `تم طلب الباندل! ربحت ${earnedPoints} نقطة` : `Bundle ordered! You earned ${earnedPoints} points`}`, "success");
       setBundle([]);
       setInvoiceOrder(createdOrder || null);
     } catch (e) { console.error(e); toast(isAr ? "خطأ في الإرسال" : "Error submitting order", "error"); }
@@ -171,11 +180,10 @@ export default function BundlePage() {
   const emirateLabel = em => isAr ? em.label : em.labelEn;
 
   /* ── أيقونة القسم ── */
-  const ICON_MAP = { "إلكتر": "💻", "جوال": "📱", "ساعة": "⌚", "عطر": "🌹", "ألعاب": "🧸", "ملاب": "👗", "منزل": "🏠", "رياض": "⚽", "هدا": "🎁", "اكسسوار": "💍" };
-  const iconFor = n => { const s = (n || "").toLowerCase(); for (const [k, v] of Object.entries(ICON_MAP)) if (s.includes(k)) return v; return "📦"; };
+  const realImg = (src) => (src && !isPlaceholderImg(src) ? src : "");
 
   return (
-    <div style={{ minHeight: "100vh", background: "#F8FAFC", fontFamily: "'Tajawal',sans-serif", direction: dir }}>
+    <div style={{ minHeight: "100vh", background: "var(--bg)", fontFamily: "var(--font-body)", direction: dir }}>
       <style>{`
         @keyframes fadeUp{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
         @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
@@ -195,90 +203,74 @@ export default function BundlePage() {
         />
       )}
 
-      <MiniNav title={isAr ? "📦 بناء الباندل" : "📦 Bundle Builder"} backTo="/home" />
+      <MiniNav backTo="/home" />
 
-      <main style={{ maxWidth: 1200, margin: "0 auto", padding: "24px 20px", animation: "fadeUp .4s ease both" }}>
+      <main style={{ maxWidth: 1280, margin: "0 auto", padding: "clamp(28px, 5vw, 48px) 20px 64px", animation: "fadeUp .4s ease both", overflowX: "clip" }}>
 
         {/* ── هيرو ── */}
-        <div style={{
-          background: "linear-gradient(135deg, #6366F1 0%, #EC4899 50%, #F59E0B 100%)",
-          borderRadius: 24, padding: "36px 28px", marginBottom: 28, position: "relative", overflow: "hidden",
-          boxShadow: "0 12px 40px rgba(99,102,241,.3)"
-        }}>
-          <div style={{ position: "absolute", top: -60, right: -60, width: 200, height: 200, borderRadius: "50%", background: "rgba(255,255,255,.08)" }} />
-          <div style={{ position: "absolute", bottom: -40, left: -40, width: 160, height: 160, borderRadius: "50%", background: "rgba(255,255,255,.06)" }} />
-          <div style={{ position: "relative", zIndex: 1 }}>
-            <div style={{ fontSize: 42, marginBottom: 8 }}>📦</div>
-            <h1 style={{ color: "#fff", fontWeight: 900, fontSize: 28, marginBottom: 8, lineHeight: 1.3 }}>
-              {isAr ? "اصنع باندلك الخاص" : "Build Your Bundle"}
-            </h1>
-            <p style={{ color: "rgba(255,255,255,.85)", fontSize: 16, marginBottom: 20, maxWidth: 500, lineHeight: 1.6 }}>
-              {isAr
-                ? "اختر منتجاتك المفضلة من أقسام مختلفة واحصل على خصم فوري! كل ما زادت المنتجات زاد الخصم 🎉"
-                : "Pick your favorite products from different categories and get an instant discount! The more you add, the bigger the savings 🎉"}
-            </p>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-              {BUNDLE_TIERS.map(tier => (
-                <div key={tier.min} style={{
-                  background: "rgba(255,255,255,.15)", backdropFilter: "blur(8px)", borderRadius: 12,
-                  padding: "10px 16px", display: "flex", alignItems: "center", gap: 8,
-                  border: "1px solid rgba(255,255,255,.2)"
-                }}>
-                  <span style={{ fontSize: 20 }}>{tier.emoji}</span>
-                  <div>
-                    <div style={{ color: "#fff", fontWeight: 800, fontSize: 14 }}>
-                      {isAr ? `${tier.min} منتجات` : `${tier.min} items`}
-                    </div>
-                    <div style={{ color: "rgba(255,255,255,.8)", fontSize: 12, fontWeight: 600 }}>
-                      {isAr ? `خصم ${tier.pct}%` : `${tier.pct}% OFF`}
-                    </div>
-                  </div>
+        <div style={{ marginBottom: 32 }}>
+          <div className="eyebrow">{isAr ? "باقات" : "Bundles"}</div>
+          <h1 className="display" style={{ fontSize: "clamp(34px, 5.5vw, 64px)", lineHeight: 1.15, margin: "12px 0 12px" }}>
+            {isAr ? "اصنع باقتك الخاصة" : "Build your bundle"}
+          </h1>
+          <p style={{ color: "var(--text-2)", fontSize: 15, margin: "0 0 26px", maxWidth: 520, lineHeight: 1.8 }}>
+            {isAr
+              ? "اختار منتجات من أقسام مختلفة، وكل ما زادت القطع زاد الخصم."
+              : "Pick products from different categories. The more you add, the bigger the discount."}
+          </p>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", maxWidth: 560, border: "1px solid var(--line)", borderRadius: "var(--radius-lg)", overflow: "hidden" }}>
+            {BUNDLE_TIERS.map((tr, i) => {
+              const on = tier?.min === tr.min;
+              return (
+                <div key={tr.min} style={{ padding: "16px 18px", borderInlineStart: i ? "1px solid var(--line)" : "none", background: on ? "var(--ink)" : "var(--surface)", color: on ? "var(--on-ink)" : "var(--text)", transition: "background .3s, color .3s" }}>
+                  <div className="display" style={{ fontSize: 28, lineHeight: 1 }}>{tr.pct}%</div>
+                  <div style={{ fontSize: 12, marginTop: 6, opacity: .7 }}>{isAr ? `${tr.min} منتجات` : `${tr.min} items`}</div>
                 </div>
-              ))}
-            </div>
+              );
+            })}
           </div>
         </div>
 
         {/* ── شريط التقدم ── */}
         <div style={{
-          background: "#fff", borderRadius: 16, border: "1px solid #E2E8F0", boxShadow: shadow.sm,
+          background: "var(--glass-bg)", borderRadius: "var(--radius-lg)", border: "1px solid var(--line)", boxShadow: shadow.sm,
           padding: "16px 20px", marginBottom: 24, display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap"
         }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <div style={{
-              width: 42, height: 42, borderRadius: 12,
-              background: bundle.length >= 2 ? "linear-gradient(135deg,#10B981,#059669)" : "#F1F5F9",
+              width: 42, height: 42, borderRadius: "var(--radius)",
+              background: bundle.length >= 2 ? "var(--ink)" : "var(--surface-2)",
               display: "flex", alignItems: "center", justifyContent: "center",
-              fontWeight: 900, fontSize: 18, color: bundle.length >= 2 ? "#fff" : "#94A3B8",
+              fontWeight: 600, fontSize: 18, color: bundle.length >= 2 ? "var(--on-ink)" : "var(--text-3)",
               transition: "all .3s"
             }}>
               {bundle.length}
             </div>
             <div>
-              <div style={{ fontWeight: 800, fontSize: 14, color: "#0F172A" }}>
+              <div style={{ fontWeight: 600, fontSize: 14, color: "var(--text)" }}>
                 {isAr ? "منتجات مختارة" : "Items Selected"}
               </div>
-              <div style={{ fontSize: 12, color: "#64748B" }}>
+              <div style={{ fontSize: 12, color: "var(--text-2)" }}>
                 {tier
-                  ? <span style={{ color: "#10B981", fontWeight: 700 }}>{tier.emoji} {isAr ? `خصم ${tier.pct}% مفعّل!` : `${tier.pct}% discount active!`}</span>
+                  ? <span style={{ color: "var(--accent)", fontWeight: 600 }}>{isAr ? `خصم ${tier.pct}% مفعّل` : `${tier.pct}% discount active!`}</span>
                   : <span>{isAr ? `أضف ${2 - bundle.length} منتج للخصم` : `Add ${2 - bundle.length} more for discount`}</span>
                 }
               </div>
             </div>
           </div>
           <div style={{ flex: 1, minWidth: 120 }}>
-            <div style={{ height: 8, background: "#F1F5F9", borderRadius: 999, overflow: "hidden" }}>
+            <div style={{ height: 8, background: "var(--surface-2)", border: "1px solid var(--line)", borderRadius: 2, overflow: "hidden" }}>
               <div style={{
-                height: "100%", borderRadius: 999, transition: "width .4s ease",
+                height: "100%", borderRadius: "var(--radius)", transition: "width .4s ease",
                 width: `${Math.min(100, (bundle.length / 4) * 100)}%`,
-                background: bundle.length >= 4 ? "linear-gradient(90deg,#10B981,#059669)" : bundle.length >= 3 ? "linear-gradient(90deg,#6366F1,#8B5CF6)" : bundle.length >= 2 ? "linear-gradient(90deg,#F59E0B,#F97316)" : "#E2E8F0"
+                background: bundle.length >= 2 ? "var(--accent)" : "var(--text-3)"
               }} />
             </div>
           </div>
           {bundle.length > 0 && (
             <div style={{ textAlign: "end" }}>
-              <div style={{ fontWeight: 900, fontSize: 18, color: "#6366F1" }}>{fmt(grandTotal)}</div>
-              {discountAmt > 0 && <div style={{ fontSize: 12, color: "#10B981", fontWeight: 700 }}>
+              <div style={{ fontWeight: 600, fontSize: 18, color: "var(--text)" }}>{fmt(grandTotal)}</div>
+              {discountAmt > 0 && <div style={{ fontSize: 12, color: "var(--accent)", fontWeight: 600 }}>
                 {isAr ? `وفّرت ${fmt(discountAmt)}` : `You save ${fmt(discountAmt)}`}
               </div>}
             </div>
@@ -289,9 +281,9 @@ export default function BundlePage() {
         <div className="bundle-grid" style={{ display: "grid", gridTemplateColumns: "1fr 340px", gap: 24, alignItems: "start" }}>
 
           {/* ── يسار: منتقي المنتجات ── */}
-          <div>
+          <div style={{ minWidth: 0 }}>
             {/* تبويبات الأقسام */}
-            <div className="cat-tabs" style={{ display: "flex", gap: 8, marginBottom: 18, flexWrap: "nowrap", paddingBottom: 4 }}>
+            <div className="cat-tabs" style={{ display: "flex", gap: 8, marginBottom: 18, flexWrap: "nowrap", paddingBottom: 4, overflowX: "auto", scrollbarWidth: "none" }}>
               {categories.map(cat => {
                 const name = cat.name || cat.id;
                 const active = activeCat === name;
@@ -299,18 +291,17 @@ export default function BundlePage() {
                   <button key={name} onClick={() => { setActiveCat(name); setSearch(""); }}
                     style={{
                       display: "flex", alignItems: "center", gap: 6,
-                      padding: "10px 18px", borderRadius: 12, fontWeight: 700, fontSize: 13,
-                      border: active ? "2px solid #6366F1" : "1.5px solid #E2E8F0",
-                      background: active ? "#EEF2FF" : "#fff", color: active ? "#6366F1" : "#64748B",
+                      padding: "9px 16px", borderRadius: "var(--radius)", fontWeight: 500, fontSize: 13,
+                      border: active ? "1px solid var(--ink)" : "1px solid var(--line)",
+                      background: active ? "var(--ink)" : "transparent", color: active ? "var(--on-ink)" : "var(--text-2)",
                       cursor: "pointer", whiteSpace: "nowrap", transition: "all .15s",
-                      fontFamily: "'Tajawal',sans-serif",
-                      boxShadow: active ? "0 4px 12px rgba(99,102,241,.15)" : "none"
+                      fontFamily: "var(--font-body)",
+                      boxShadow: active ? "0 4px 12px transparent" : "none"
                     }}>
-                    <span style={{ fontSize: 16 }}>{iconFor(name)}</span>
                     {name}
                     <span style={{
-                      background: active ? "#6366F1" : "#F1F5F9", color: active ? "#fff" : "#94A3B8",
-                      borderRadius: 999, padding: "2px 8px", fontSize: 11, fontWeight: 800,
+                      background: "transparent", color: "inherit", opacity: .6,
+                      borderRadius: "var(--radius)", padding: 0, fontSize: 11, fontWeight: 500,
                       minWidth: 20, textAlign: "center"
                     }}>
                       {products.filter(p => p.category === name).length}
@@ -324,17 +315,17 @@ export default function BundlePage() {
             <div style={{ marginBottom: 16 }}>
               <input
                 value={search} onChange={e => setSearch(e.target.value)}
-                placeholder={isAr ? "🔍 ابحث في هذا القسم..." : "🔍 Search in this category..."}
-                style={{ ...inputBase, background: "#fff", boxShadow: shadow.sm }}
+                placeholder={isAr ? "ابحث في هذا القسم..." : "Search in this category..."}
+                style={{ ...inputBase, background: "var(--glass-bg)", boxShadow: shadow.sm }}
                 onFocus={focusIn} onBlur={focusOut}
               />
             </div>
 
             {/* شبكة المنتجات */}
             {filtered.length === 0 ? (
-              <div style={{ textAlign: "center", padding: "60px 20px", color: "#94A3B8" }}>
-                <div style={{ fontSize: 48, marginBottom: 8 }}>📦</div>
-                <div style={{ fontWeight: 700 }}>{isAr ? "لا توجد منتجات في هذا القسم" : "No products in this category"}</div>
+              <div style={{ textAlign: "center", padding: "60px 20px", color: "var(--text-3)" }}>
+                <div style={{ display: "flex", justifyContent: "center", color: "var(--text-3)", marginBottom: 8 }}><IBox size={38} sw={1.2} /></div>
+                <div style={{ fontWeight: 600 }}>{isAr ? "لا توجد منتجات في هذا القسم" : "No products in this category"}</div>
               </div>
             ) : (
               <div className="products-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14 }}>
@@ -345,55 +336,55 @@ export default function BundlePage() {
                     <div key={p.id}
                       onClick={() => toggle(p)}
                       style={{
-                        background: "#fff", borderRadius: 18, overflow: "hidden", cursor: "pointer",
-                        border: selected ? "2.5px solid #6366F1" : "1px solid #F1F5F9",
-                        boxShadow: selected ? "0 8px 24px rgba(99,102,241,.2)" : shadow.sm,
+                        background: "var(--glass-bg)", borderRadius: "var(--radius-lg)", overflow: "hidden", cursor: "pointer",
+                        border: selected ? "1px solid var(--text)" : "1px solid var(--line)", outline: selected ? "1px solid var(--text)" : "none",
+                        boxShadow: selected ? "0 8px 24px transparent" : shadow.sm,
                         transition: "all .2s", position: "relative",
-                        transform: selected ? "scale(1.02)" : "scale(1)"
+                        transform: "none"
                       }}
                       onMouseOver={e => { if (!selected) e.currentTarget.style.transform = "translateY(-4px)"; }}
-                      onMouseOut={e => { if (!selected) e.currentTarget.style.transform = "scale(1)"; }}
+                      onMouseOut={e => { e.currentTarget.style.transform = "none"; }}
                     >
                       {/* صورة */}
-                      <div style={{ height: 140, background: "#F8FAFC", position: "relative", overflow: "hidden" }}>
-                        {p.image
-                          ? <img src={p.image} alt={prodName(p)} style={{ width: "100%", height: "100%", objectFit: "cover", transition: "transform .3s" }}
+                      <div style={{ aspectRatio: "4 / 5", background: "var(--surface-2)", position: "relative", overflow: "hidden" }}>
+                        {realImg(p.image)
+                          ? <img src={realImg(p.image)} alt={prodName(p)} style={{ width: "100%", height: "100%", objectFit: "cover", transition: "transform .3s" }}
                               onError={e => e.currentTarget.style.display = "none"} />
-                          : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 36, opacity: .2 }}>📦</div>
+                          : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-3)", opacity: .5 }}><IBox size={28} sw={1} /></div>
                         }
-                        {pct && <span style={{ position: "absolute", top: 8, left: 8, background: "#EF4444", color: "#fff", borderRadius: 999, padding: "3px 8px", fontSize: 11, fontWeight: 800 }}>-{pct}%</span>}
+                        {pct && <span style={{ position: "absolute", top: 8, left: 8, background: "var(--accent)", color: "var(--on-ink)", borderRadius: "var(--radius)", padding: "3px 8px", fontSize: 11, fontWeight: 600 }}>-{pct}%</span>}
 
                         {/* علامة الاختيار */}
                         {selected && (
                           <div style={{
                             position: "absolute", top: 8, right: 8, width: 32, height: 32,
-                            borderRadius: "50%", background: "#6366F1", display: "flex",
+                            borderRadius: "50%", background: "var(--ink)", display: "flex",
                             alignItems: "center", justifyContent: "center",
-                            boxShadow: "0 4px 12px rgba(99,102,241,.4)",
+                            boxShadow: "0 4px 12px transparent",
                             animation: "bounceIn .4s ease"
                           }}>
-                            <span style={{ color: "#fff", fontWeight: 900, fontSize: 16 }}>✓</span>
+                            <span style={{ color: "var(--on-ink)", display: "flex" }}><ICheck size={16} sw={2} /></span>
                           </div>
                         )}
                       </div>
 
                       {/* معلومات */}
                       <div style={{ padding: "12px 14px" }}>
-                        <div style={{ fontWeight: 700, fontSize: 13, color: "#0F172A", marginBottom: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        <div style={{ fontWeight: 600, fontSize: 13, color: "var(--text)", marginBottom: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                           {prodName(p)}
                         </div>
                         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                            <span style={{ fontWeight: 900, fontSize: 15, color: "#6366F1" }}>{fmtPrice(p.price)}</span>
-                            {p.oldPrice > p.price && <span style={{ textDecoration: "line-through", fontSize: 11, color: "#94A3B8" }}>{fmtPrice(p.oldPrice)}</span>}
+                            <span style={{ fontWeight: 600, fontSize: 15, color: "var(--text)" }}>{fmtPrice(p.price)}</span>
+                            {p.oldPrice > p.price && <span style={{ textDecoration: "line-through", fontSize: 11, color: "var(--text-3)" }}>{fmtPrice(p.oldPrice)}</span>}
                           </div>
                           <div style={{
-                            width: 28, height: 28, borderRadius: 8,
-                            background: selected ? "#6366F1" : "#F1F5F9",
+                            width: 28, height: 28, borderRadius: "var(--radius)",
+                            background: selected ? "var(--ink)" : "var(--surface-2)",
                             display: "flex", alignItems: "center", justifyContent: "center",
                             transition: "all .2s"
                           }}>
-                            <span style={{ color: selected ? "#fff" : "#94A3B8", fontWeight: 900, fontSize: 18, lineHeight: 1 }}>
+                            <span style={{ color: selected ? "var(--on-ink)" : "var(--text-3)", fontWeight: 600, fontSize: 18, lineHeight: 1 }}>
                               {selected ? "−" : "+"}
                             </span>
                           </div>
@@ -411,21 +402,20 @@ export default function BundlePage() {
 
             {/* باندلك */}
             <div style={{
-              background: "#fff", borderRadius: 20, border: "1px solid #E2E8F0",
+              background: "var(--glass-bg)", borderRadius: "var(--radius-lg)", border: "1px solid var(--line)",
               boxShadow: shadow.md, padding: "20px", maxHeight: 400, overflow: "auto"
             }}>
-              <h3 style={{ fontWeight: 900, fontSize: 16, color: "#0F172A", marginBottom: 16, display: "flex", alignItems: "center", gap: 8 }}>
-                📦 {isAr ? "باندلك" : "Your Bundle"}
+              <h3 style={{ fontWeight: 600, fontSize: 16, color: "var(--text)", marginBottom: 16, display: "flex", alignItems: "center", gap: 8 }}>{isAr ? "باقتك" : "Your bundle"}
                 {bundle.length > 0 && (
-                  <span style={{ background: "#EEF2FF", color: "#6366F1", borderRadius: 999, padding: "3px 10px", fontSize: 12, fontWeight: 800 }}>
+                  <span style={{ background: "var(--tint)", color: "var(--text)", borderRadius: "var(--radius)", padding: "3px 10px", fontSize: 12, fontWeight: 600 }}>
                     {bundle.length}
                   </span>
                 )}
               </h3>
 
               {bundle.length === 0 ? (
-                <div style={{ textAlign: "center", padding: "30px 10px", color: "#94A3B8" }}>
-                  <div style={{ fontSize: 40, marginBottom: 8 }}>🛍️</div>
+                <div style={{ textAlign: "center", padding: "30px 10px", color: "var(--text-3)" }}>
+                  <div style={{ display: "flex", justifyContent: "center", color: "var(--text-3)", marginBottom: 8 }}><IBag size={32} sw={1.2} /></div>
                   <div style={{ fontWeight: 600, fontSize: 13 }}>{isAr ? "اختر منتجات لبناء باندلك" : "Select products to build your bundle"}</div>
                 </div>
               ) : (
@@ -433,32 +423,32 @@ export default function BundlePage() {
                   {bundle.map(it => (
                     <div key={it.id} style={{
                       display: "flex", alignItems: "center", gap: 10, padding: "10px 12px",
-                      background: "#FAFBFF", borderRadius: 14, border: "1px solid #F1F5F9",
+                      background: "var(--bg)", borderRadius: "var(--radius-lg)", border: "1px solid var(--line)",
                       animation: "slideUp .3s ease"
                     }}>
                       <div style={{
-                        width: 48, height: 48, borderRadius: 10, overflow: "hidden",
-                        border: "1px solid #F1F5F9", flexShrink: 0, background: "#F8FAFC"
+                        width: 48, height: 48, borderRadius: "var(--radius)", overflow: "hidden",
+                        border: "1px solid var(--line)", flexShrink: 0, background: "var(--bg)"
                       }}>
-                        {it.image
-                          ? <img src={it.image} alt={prodName(it)} style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={e => e.currentTarget.style.display = "none"} />
-                          : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, opacity: .3 }}>📦</div>
+                        {realImg(it.image)
+                          ? <img src={realImg(it.image)} alt={prodName(it)} style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={e => e.currentTarget.style.display = "none"} />
+                          : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, opacity: .3 }}><IBox size={18} /></div>
                         }
                       </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: 700, fontSize: 13, color: "#0F172A", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{prodName(it)}</div>
-                        <div style={{ fontSize: 12, color: "#6366F1", fontWeight: 800 }}>{fmtPrice(it.price)}</div>
+                        <div style={{ fontWeight: 600, fontSize: 13, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{prodName(it)}</div>
+                        <div style={{ fontSize: 12, color: "var(--text)", fontWeight: 600 }}>{fmtPrice(it.price)}</div>
                       </div>
                       {/* كمية */}
-                      <div style={{ display: "flex", alignItems: "center", border: "1.5px solid #E2E8F0", borderRadius: 8, overflow: "hidden" }}>
+                      <div style={{ display: "flex", alignItems: "center", border: "1.5px solid var(--line)", borderRadius: "var(--radius)", overflow: "hidden" }}>
                         <button onClick={e => { e.stopPropagation(); updateQty(it.id, -1); }}
-                          style={{ width: 26, height: 26, background: "#F8FAFC", border: "none", cursor: "pointer", fontSize: 14, fontWeight: 800, color: "#334155" }}>−</button>
-                        <span style={{ width: 28, textAlign: "center", fontWeight: 800, fontSize: 13 }}>{it.qty || 1}</span>
+                          style={{ width: 26, height: 26, background: "var(--bg)", border: "none", cursor: "pointer", fontSize: 14, fontWeight: 600, color: "var(--text-2)" }}>−</button>
+                        <span style={{ width: 28, textAlign: "center", fontWeight: 600, fontSize: 13 }}>{it.qty || 1}</span>
                         <button onClick={e => { e.stopPropagation(); updateQty(it.id, 1); }}
-                          style={{ width: 26, height: 26, background: "#F8FAFC", border: "none", cursor: "pointer", fontSize: 14, fontWeight: 800, color: "#334155" }}>+</button>
+                          style={{ width: 26, height: 26, background: "var(--bg)", border: "none", cursor: "pointer", fontSize: 14, fontWeight: 600, color: "var(--text-2)" }}>+</button>
                       </div>
                       <button onClick={e => { e.stopPropagation(); removeFromBundle(it.id); }}
-                        style={{ background: "none", border: "none", cursor: "pointer", fontSize: 16, color: "#EF4444", padding: 4 }}>✕</button>
+                        style={{ background: "none", border: "none", cursor: "pointer", fontSize: 16, color: "var(--bad)", padding: 4 }}>✕</button>
                     </div>
                   ))}
                 </div>
@@ -468,48 +458,47 @@ export default function BundlePage() {
             {/* ملخص مالي */}
             {bundle.length > 0 && (
               <div style={{
-                background: "#fff", borderRadius: 20, border: "1px solid #E2E8F0",
+                background: "var(--glass-bg)", borderRadius: "var(--radius-lg)", border: "1px solid var(--line)",
                 boxShadow: shadow.md, padding: "20px"
               }}>
-                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10, color: "#64748B", fontSize: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10, color: "var(--text-2)", fontSize: 14 }}>
                   <span>{isAr ? "المجموع الفرعي" : "Subtotal"}</span>
                   <span>{fmt(subtotal)}</span>
                 </div>
                 {discountAmt > 0 && (
                   <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10, fontSize: 14 }}>
-                    <span style={{ color: "#10B981", fontWeight: 700 }}>{tier.emoji} {isAr ? `خصم الباندل (${tier.pct}%)` : `Bundle Discount (${tier.pct}%)`}</span>
-                    <span style={{ color: "#10B981", fontWeight: 800 }}>-{fmt(discountAmt)}</span>
+                    <span style={{ color: "var(--accent)", fontWeight: 600 }}>{isAr ? `خصم الباقة (${tier.pct}%)` : `Bundle Discount (${tier.pct}%)`}</span>
+                    <span style={{ color: "var(--ok)", fontWeight: 600 }}>-{fmt(discountAmt)}</span>
                   </div>
                 )}
-                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10, color: "#64748B", fontSize: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10, color: "var(--text-2)", fontSize: 14 }}>
                   <span>{isAr ? "التوصيل" : "Delivery"}</span>
-                  <span style={{ color: "#10B981", fontWeight: 700 }}>{isAr ? "مجاني 🎉" : "Free 🎉"}</span>
+                  <span style={{ color: "var(--ok)", fontWeight: 600 }}>{isAr ? "مجاني" : "Free"}</span>
                 </div>
                 {VAT_ENABLED && vatAmount > 0 && (
-                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10, color: "#64748B", fontSize: 13 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10, color: "var(--text-2)", fontSize: 13 }}>
                     <span>
                       {isAr ? `ضريبة (${VAT_PERCENT}%)` : `VAT (${VAT_PERCENT}%)`}
-                      {VAT_INCLUDED && <span style={{ fontSize: 11, color: "#94A3B8", marginInlineStart: 6 }}>{isAr ? "شاملة" : "incl."}</span>}
+                      {VAT_INCLUDED && <span style={{ fontSize: 11, color: "var(--text-3)", marginInlineStart: 6 }}>{isAr ? "شاملة" : "incl."}</span>}
                     </span>
                     <span>{fmt(vatAmount)}</span>
                   </div>
                 )}
-                <div style={{ height: 1, background: "#F1F5F9", margin: "12px 0" }} />
-                <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 900, fontSize: 20, color: "#6366F1" }}>
+                <div style={{ height: 1, background: "var(--surface-2)", margin: "12px 0" }} />
+                <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 600, fontSize: 20, color: "var(--text)" }}>
                   <span>{isAr ? "الإجمالي" : "Total"}</span>
                   <span>{fmt(grandTotal)}</span>
                 </div>
                 {discountAmt > 0 && (
-                  <div style={{ marginTop: 10, background: "#ECFDF5", borderRadius: 10, padding: "8px 12px", fontSize: 13, color: "#059669", fontWeight: 700, textAlign: "center" }}>
-                    🎉 {isAr ? `وفّرت ${fmt(discountAmt)}!` : `You saved ${fmt(discountAmt)}!`}
+                  <div style={{ marginTop: 10, background: "var(--ok-bg)", borderRadius: "var(--radius)", padding: "8px 12px", fontSize: 13, color: "var(--ok)", fontWeight: 600, textAlign: "center" }}>{isAr ? `وفّرت ${fmt(discountAmt)}!` : `You saved ${fmt(discountAmt)}!`}
                   </div>
                 )}
 
                 {/* نقاط ستكسبها */}
                 {POINTS_ENABLED && (
-                  <div style={{ marginTop: 10, background: "#FAF5FF", border: "1px solid #E9D5FF", borderRadius: 10, padding: "8px 12px", display: "flex", alignItems: "center", gap: 8 }}>
+                  <div style={{ marginTop: 10, background: "var(--pro-bg)", border: "1px solid var(--line)", borderRadius: "var(--radius)", padding: "8px 12px", display: "flex", alignItems: "center", gap: 8 }}>
                     <span style={{ fontSize: 16 }}>⭐</span>
-                    <span style={{ fontSize: 12, color: "#7C3AED", fontWeight: 700 }}>
+                    <span style={{ fontSize: 12, color: "var(--pro)", fontWeight: 600 }}>
                       {isAr ? `ستربح ${Math.floor(grandTotal * POINTS_PER_AED)} نقطة!` : `You'll earn ${Math.floor(grandTotal * POINTS_PER_AED)} points!`}
                     </span>
                   </div>
@@ -524,104 +513,97 @@ export default function BundlePage() {
                 {hasFullProfile && (
                   <button onClick={() => submitOrder(true)} disabled={loading}
                     style={{
-                      width: "100%", padding: "16px", border: "none", borderRadius: 14,
-                      fontWeight: 900, fontSize: 15, cursor: loading ? "not-allowed" : "pointer",
-                      fontFamily: "'Tajawal',sans-serif", transition: "all .2s",
-                      background: loading ? "#94A3B8" : "linear-gradient(135deg, #10B981, #059669)",
-                      color: "#fff",
-                      boxShadow: loading ? "none" : "0 8px 24px rgba(16,185,129,.4)",
-                      animation: !loading ? "pulse 2s infinite" : "none"
+                      width: "100%", padding: "16px", border: "none", borderRadius: "var(--radius-lg)",
+                      fontWeight: 600, fontSize: 15, cursor: loading ? "not-allowed" : "pointer",
+                      fontFamily: "var(--font-body)", transition: "all .2s",
+                      background: loading ? "var(--text-3)" : "var(--ink)",
+                      color: "var(--on-ink)"
                     }}>
-                    {loading ? (isAr ? "⏳ جاري الإرسال..." : "⏳ Submitting...")
-                      : `⚡ ${isAr ? "شراء فوري بنقرة واحدة" : "One-Click Buy"} — ${fmt(grandTotal)}`}
+                    {loading ? (isAr ? "جاري الإرسال..." : "Submitting...")
+                      : `${isAr ? "شراء فوري بنقرة واحدة" : "One-Click Buy"} — ${fmt(grandTotal)}`}
                   </button>
                 )}
 
                 {/* زر Checkout عادي */}
                 <button onClick={() => setShowCheckout(!showCheckout)}
                   style={{
-                    width: "100%", padding: "14px", borderRadius: 14,
-                    fontWeight: 900, fontSize: 15, cursor: "pointer",
-                    fontFamily: "'Tajawal',sans-serif", transition: "all .2s",
-                    background: hasFullProfile ? "#EEF2FF" : "linear-gradient(135deg,#6366F1,#8B5CF6)",
-                    color: hasFullProfile ? "#6366F1" : "#fff",
-                    boxShadow: hasFullProfile ? "none" : "0 8px 24px rgba(99,102,241,.4)",
-                    border: hasFullProfile ? "2px solid #6366F1" : "2px solid transparent"
+                    width: "100%", padding: "14px", borderRadius: "var(--radius-lg)",
+                    fontWeight: 600, fontSize: 15, cursor: "pointer",
+                    fontFamily: "var(--font-body)", transition: "all .2s",
+                    background: hasFullProfile ? "var(--tint)" : "var(--ink)",
+                    color: hasFullProfile ? "var(--text)" : "var(--on-ink)",
+                    boxShadow: hasFullProfile ? "none" : "0 8px 24px transparent",
+                    border: hasFullProfile ? "2px solid var(--text)" : "2px solid transparent"
                   }}>
                   {showCheckout
                     ? (isAr ? "▲ إخفاء التفاصيل" : "▲ Hide Details")
-                    : (isAr ? "📋 إتمام الطلب بالتفصيل" : "📋 Detailed Checkout")}
+                    : (isAr ? "إتمام الطلب بالتفصيل" : "Detailed Checkout")}
                 </button>
 
                 {/* نموذج checkout */}
                 {showCheckout && (
                   <div style={{
-                    background: "#fff", borderRadius: 20, border: "1px solid #E2E8F0",
+                    background: "var(--glass-bg)", borderRadius: "var(--radius-lg)", border: "1px solid var(--line)",
                     boxShadow: shadow.md, padding: "20px", animation: "slideUp .3s ease"
                   }}>
-                    <h3 style={{ fontWeight: 800, fontSize: 16, color: "#0F172A", marginBottom: 16 }}>
-                      📍 {isAr ? "بيانات التوصيل" : "Delivery Details"}
+                    <h3 style={{ fontWeight: 600, fontSize: 16, color: "var(--text)", marginBottom: 16 }}>{isAr ? "بيانات التوصيل" : "Delivery Details"}
                     </h3>
                     <div style={{ display: "grid", gap: 12 }}>
                       <div>
-                        <label style={{ display: "block", marginBottom: 6, fontWeight: 700, fontSize: 14, color: "#334155" }}>{t("name_label")}</label>
+                        <label style={{ display: "block", marginBottom: 6, fontWeight: 600, fontSize: 14, color: "var(--text-2)" }}>{t("name_label")}</label>
                         <input placeholder={t("name_ph")} value={form.name} onChange={set("name")} style={inputBase} onFocus={focusIn} onBlur={focusOut} />
                       </div>
                       <div>
-                        <label style={{ display: "block", marginBottom: 6, fontWeight: 700, fontSize: 14, color: "#334155" }}>{t("phone_label")}</label>
+                        <label style={{ display: "block", marginBottom: 6, fontWeight: 600, fontSize: 14, color: "var(--text-2)" }}>{t("phone_label")}</label>
                         <input type="tel" placeholder={t("phone_ph")} value={form.phone} onChange={set("phone")} style={{ ...inputBase, direction: "ltr", textAlign: dir === "rtl" ? "right" : "left" }} onFocus={focusIn} onBlur={focusOut} />
                       </div>
                       <div>
-                        <label style={{ display: "block", marginBottom: 6, fontWeight: 700, fontSize: 14, color: "#334155" }}>{t("city_label")}</label>
+                        <label style={{ display: "block", marginBottom: 6, fontWeight: 600, fontSize: 14, color: "var(--text-2)" }}>{t("city_label")}</label>
                         <select value={form.city} onChange={set("city")} style={{ ...inputBase, cursor: "pointer" }} onFocus={focusIn} onBlur={focusOut}>
                           <option value="">{isAr ? "اختر الإمارة" : "Select Emirate"}</option>
                           {EMIRATES.map(em => <option key={em.value} value={em.value}>{emirateLabel(em)}</option>)}
                         </select>
                       </div>
                       <div>
-                        <label style={{ display: "block", marginBottom: 6, fontWeight: 700, fontSize: 14, color: "#334155" }}>{t("address_label")}</label>
+                        <label style={{ display: "block", marginBottom: 6, fontWeight: 600, fontSize: 14, color: "var(--text-2)" }}>{t("address_label")}</label>
                         <textarea placeholder={t("address_ph")} value={form.address} onChange={set("address")} rows={2} style={{ ...inputBase, resize: "vertical" }} onFocus={focusIn} onBlur={focusOut} />
                       </div>
                       <div>
-                        <label style={{ display: "block", marginBottom: 6, fontWeight: 700, fontSize: 14, color: "#334155" }}>{isAr ? "ملاحظات (اختياري)" : "Notes (optional)"}</label>
+                        <label style={{ display: "block", marginBottom: 6, fontWeight: 600, fontSize: 14, color: "var(--text-2)" }}>{isAr ? "ملاحظات (اختياري)" : "Notes (optional)"}</label>
                         <textarea placeholder={isAr ? "أي ملاحظات..." : "Any notes..."} value={form.notes} onChange={set("notes")} rows={2} style={{ ...inputBase, resize: "vertical" }} onFocus={focusIn} onBlur={focusOut} />
                       </div>
                     </div>
 
                     {/* طريقة الدفع */}
-                    <h3 style={{ fontWeight: 800, fontSize: 16, color: "#0F172A", margin: "18px 0 12px" }}>
-                      💳 {isAr ? "طريقة الدفع" : "Payment Method"}
+                    <h3 style={{ fontWeight: 600, fontSize: 16, color: "var(--text)", margin: "18px 0 12px" }}>{isAr ? "طريقة الدفع" : "Payment Method"}
                     </h3>
                     <div style={{ display: "grid", gap: 8 }}>
-                      {[
-                        { val: "cash", label: isAr ? "💵 دفع عند الاستلام" : "💵 Cash on Delivery" },
-                        { val: "bank", label: isAr ? "🏦 تحويل بنكي" : "🏦 Bank Transfer" }
-                      ].map(opt => (
+                      {bundlePayOptions.map(opt => (
                         <label key={opt.val} style={{
                           display: "flex", alignItems: "center", gap: 10, padding: "12px 14px",
-                          borderRadius: 12, cursor: "pointer", transition: "all .15s",
-                          border: `2px solid ${form.payMethod === opt.val ? "#6366F1" : "#E2E8F0"}`,
-                          background: form.payMethod === opt.val ? "#EEF2FF" : "#fff"
+                          borderRadius: "var(--radius)", cursor: "pointer", transition: "all .15s",
+                          border: `2px solid ${form.payMethod === opt.val ? "var(--text)" : "var(--line)"}`,
+                          background: form.payMethod === opt.val ? "var(--tint)" : "var(--surface)"
                         }}>
                           <input type="radio" name="bundlePay" checked={form.payMethod === opt.val}
                             onChange={() => setForm(f => ({ ...f, payMethod: opt.val }))}
-                            style={{ accentColor: "#6366F1" }} />
-                          <span style={{ fontWeight: 700, fontSize: 14, color: "#0F172A" }}>{opt.label}</span>
+                            style={{ accentColor: "var(--text)" }} />
+                          <span style={{ fontWeight: 600, fontSize: 14, color: "var(--text)" }}>{opt.label}</span>
                         </label>
                       ))}
                     </div>
 
                     <button onClick={() => submitOrder(false)} disabled={loading}
                       style={{
-                        width: "100%", padding: "16px", marginTop: 16, border: "none", borderRadius: 14,
-                        fontWeight: 900, fontSize: 16, cursor: loading ? "not-allowed" : "pointer",
-                        fontFamily: "'Tajawal',sans-serif",
-                        background: loading ? "#94A3B8" : "linear-gradient(135deg,#6366F1,#8B5CF6)",
-                        color: "#fff",
-                        boxShadow: loading ? "none" : "0 8px 24px rgba(99,102,241,.4)"
+                        width: "100%", padding: "16px", marginTop: 16, border: "none", borderRadius: "var(--radius-lg)",
+                        fontWeight: 600, fontSize: 16, cursor: loading ? "not-allowed" : "pointer",
+                        fontFamily: "var(--font-body)",
+                        background: loading ? "var(--text-3)" : "var(--ink)",
+                        color: "var(--on-ink)",
+                        boxShadow: loading ? "none" : "0 8px 24px transparent"
                       }}>
-                      {loading ? (isAr ? "⏳ جاري الإرسال..." : "⏳ Submitting...")
-                        : `✅ ${isAr ? "تأكيد الطلب" : "Confirm Order"} — ${fmt(grandTotal)}`}
+                      {loading ? (isAr ? "جاري الإرسال..." : "Submitting...")
+                        : `${isAr ? "تأكيد الطلب" : "Confirm Order"} — ${fmt(grandTotal)}`}
                     </button>
                   </div>
                 )}
@@ -639,17 +621,16 @@ export default function BundlePage() {
                     };
                     if (cartCtx?.addToCart) cartCtx.addToCart(light, it.qty || 1);
                   });
-                  toast(isAr ? `✅ تمت إضافة ${bundle.length} منتج للسلة` : `✅ ${bundle.length} items added to cart`, "success");
+                  toast(isAr ? `تمت إضافة ${bundle.length} منتج للسلة` : `${bundle.length} items added to cart`, "success");
                   setBundle([]);
                 }}
                   style={{
-                    width: "100%", padding: "12px", border: "1.5px solid #E2E8F0", borderRadius: 12,
-                    fontWeight: 700, fontSize: 14, cursor: "pointer", color: "#64748B",
-                    background: "#FAFBFF", fontFamily: "'Tajawal',sans-serif", transition: "all .15s"
+                    width: "100%", padding: "12px", border: "1.5px solid var(--line)", borderRadius: "var(--radius)",
+                    fontWeight: 600, fontSize: 14, cursor: "pointer", color: "var(--text-2)",
+                    background: "var(--bg)", fontFamily: "var(--font-body)", transition: "all .15s"
                   }}
-                  onMouseOver={e => { e.currentTarget.style.borderColor = "#6366F1"; e.currentTarget.style.color = "#6366F1"; }}
-                  onMouseOut={e => { e.currentTarget.style.borderColor = "#E2E8F0"; e.currentTarget.style.color = "#64748B"; }}>
-                  🛒 {isAr ? "أضف الكل للسلة بدلاً من ذلك" : "Add All to Cart Instead"}
+                  onMouseOver={e => { e.currentTarget.style.borderColor = "var(--text)"; e.currentTarget.style.color = "var(--text)"; }}
+                  onMouseOut={e => { e.currentTarget.style.borderColor = "var(--line)"; e.currentTarget.style.color = "var(--text-2)"; }}>{isAr ? "أضف الكل للسلة بدلاً من ذلك" : "Add All to Cart Instead"}
                 </button>
               </div>
             )}

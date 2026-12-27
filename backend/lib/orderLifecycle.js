@@ -1,0 +1,189 @@
+const { pool } = require("../db");
+
+// Order lifecycle helpers shared by routes/orders.js and routes/payments.js:
+// stock reserve/restore and coupon + loyalty accounting on cancel/reactivate.
+
+// Helper: find order row by either id column or data->>'id' (handles legacy rows).
+// Pass `lock: true` from inside a transaction (PUT/DELETE) so concurrent
+// cancellations serialize on this row — without the lock, two simultaneous
+// cancel requests both see status=NEW, both decrement coupon.uses by 1, and
+// both refund the user's points, double-crediting.
+async function findOrderRow(id, client = pool, { lock = false } = {}) {
+  const suffix = lock ? " FOR UPDATE" : "";
+  let { rows } = await client.query(`SELECT id, data FROM orders WHERE id = $1${suffix}`, [id]);
+  if (rows.length) return rows[0];
+  const r = await client.query(`SELECT id, data FROM orders WHERE data->>'id' = $1${suffix}`, [id]);
+  return r.rows[0] || null;
+}
+
+/**
+ * يرجّع مخزون كل منتجات الطلب (عند الإلغاء أو الحذف).
+ * idempotent: لو المخزون مرجوع مسبقاً ما بيرجع مرتين.
+ */
+async function restoreStockForOrder(client, order) {
+  if (order.stockRestored) return order;
+  for (const it of (order.items || [])) {
+    const pid = String(it.id || "");
+    const qty = Number(it.qty) || 0;
+    if (!pid || qty < 1) continue;
+    const { rows } = await client.query(
+      "SELECT data FROM products WHERE id = $1 FOR UPDATE",
+      [pid]
+    );
+    if (!rows.length) continue; // المنتج اتحذف — تخطّاه
+    const prod = rows[0].data;
+    if (Number.isFinite(prod.stock)) {
+      const updated = { ...prod, stock: prod.stock + qty };
+      await client.query("UPDATE products SET data = $1 WHERE id = $2", [updated, pid]);
+    }
+  }
+  return { ...order, stockRestored: true };
+}
+
+/**
+ * يخصم المخزون (عند الرجوع من حالة CANCELED لأي حالة نشطة).
+ */
+async function deductStockForOrder(client, order) {
+  if (!order.stockRestored) return order; // المخزون لسا مخصوم
+  for (const it of (order.items || [])) {
+    const pid = String(it.id || "");
+    const qty = Number(it.qty) || 0;
+    if (!pid || qty < 1) continue;
+    const { rows } = await client.query(
+      "SELECT data FROM products WHERE id = $1 FOR UPDATE",
+      [pid]
+    );
+    if (!rows.length) continue;
+    const prod = rows[0].data;
+    if (Number.isFinite(prod.stock)) {
+      const newStock = Math.max(0, prod.stock - qty);
+      const updated = { ...prod, stock: newStock };
+      await client.query("UPDATE products SET data = $1 WHERE id = $2", [updated, pid]);
+    }
+  }
+  const { stockRestored, ...rest } = order;
+  return rest;
+}
+
+/**
+ * Refund the coupon use + reverse the loyalty points (give back redeemed,
+ * take back earned) when an order is canceled. Idempotent via the
+ * `accountingReversed` flag so double-cancellation can't double-refund.
+ */
+async function reverseAccountingForOrder(client, order) {
+  if (order.accountingReversed) return order;
+
+  // Coupon — decrement uses count
+  const couponCode = order.totals?.couponCode;
+  if (couponCode) {
+    const { rows: cRows } = await client.query(
+      "SELECT data FROM coupons WHERE id = $1 FOR UPDATE",
+      [couponCode]
+    );
+    if (cRows.length) {
+      const c = cRows[0].data;
+      const newUses = Math.max(0, (Number(c.uses) || 0) - 1);
+      await client.query(
+        "UPDATE coupons SET data = $1 WHERE id = $2",
+        [{ ...c, uses: newUses }, couponCode]
+      );
+    }
+  }
+
+  // Loyalty points — only reverse for registered users (guests have no account)
+  const phone = order.customer?.phone;
+  const earned = Number(order.loyaltyPoints?.earned)   || 0;
+  const redeemed = Number(order.loyaltyPoints?.redeemed) || 0;
+  if (!order.isGuest && phone && (earned > 0 || redeemed > 0)) {
+    const { rows: uRows } = await client.query(
+      "SELECT data FROM users WHERE id = $1 FOR UPDATE",
+      [phone]
+    );
+    if (uRows.length) {
+      const u = uRows[0].data;
+      // Reverse: subtract earned, add back redeemed (clamp at 0)
+      const newPoints = Math.max(0, (Number(u.points) || 0) - earned + redeemed);
+      await client.query(
+        "UPDATE users SET data = $1 WHERE id = $2",
+        [{ ...u, points: newPoints }, phone]
+      );
+    }
+  }
+
+  return { ...order, accountingReversed: true };
+}
+
+/**
+ * Re-apply coupon use + loyalty points when a canceled order is reactivated.
+ * Throws if the coupon is now exhausted or the user no longer has enough
+ * points — caller should ROLLBACK.
+ */
+async function reapplyAccountingForOrder(client, order) {
+  if (!order.accountingReversed) return order;
+
+  // Coupon — re-validate (still active, still has capacity) before re-incrementing
+  const couponCode = order.totals?.couponCode;
+  if (couponCode) {
+    const { rows: cRows } = await client.query(
+      "SELECT data FROM coupons WHERE id = $1 FOR UPDATE",
+      [couponCode]
+    );
+    if (cRows.length) {
+      const c = cRows[0].data;
+      if (c.active === false) throw new Error("الكوبون لم يعد نشطاً");
+      if (c.expiry && Date.now() > new Date(c.expiry).getTime()) throw new Error("الكوبون منتهي الصلاحية");
+      if (c.maxUses && (Number(c.uses) || 0) >= c.maxUses) throw new Error("الكوبون استُنفد");
+      await client.query(
+        "UPDATE coupons SET data = $1 WHERE id = $2",
+        [{ ...c, uses: (Number(c.uses) || 0) + 1 }, couponCode]
+      );
+    }
+  }
+
+  // Loyalty points — re-deduct redeemed, re-credit earned
+  const phone = order.customer?.phone;
+  const earned = Number(order.loyaltyPoints?.earned)   || 0;
+  const redeemed = Number(order.loyaltyPoints?.redeemed) || 0;
+  if (!order.isGuest && phone && (earned > 0 || redeemed > 0)) {
+    const { rows: uRows } = await client.query(
+      "SELECT data FROM users WHERE id = $1 FOR UPDATE",
+      [phone]
+    );
+    if (uRows.length) {
+      const u = uRows[0].data;
+      const balance = Number(u.points) || 0;
+      if (balance < redeemed) throw new Error("رصيد النقاط لم يعد كافياً لإعادة تفعيل الطلب");
+      const newPoints = Math.max(0, balance - redeemed) + earned;
+      await client.query(
+        "UPDATE users SET data = $1 WHERE id = $2",
+        [{ ...u, points: newPoints }, phone]
+      );
+    }
+  }
+
+  const { accountingReversed, ...rest } = order;
+  return rest;
+}
+
+
+/**
+ * Cancel an order inside a transaction the caller opened: restore stock and
+ * reverse coupon + points. Idempotent through the flags the helpers set.
+ */
+async function cancelOrderInTx(client, order, extra = {}) {
+  let updated = { ...order, ...extra, status: "CANCELED" };
+  if (order.status !== "CANCELED") {
+    updated = await restoreStockForOrder(client, updated);
+    updated = await reverseAccountingForOrder(client, updated);
+  }
+  return updated;
+}
+
+module.exports = {
+  findOrderRow,
+  restoreStockForOrder,
+  deductStockForOrder,
+  reverseAccountingForOrder,
+  reapplyAccountingForOrder,
+  cancelOrderInTx,
+};

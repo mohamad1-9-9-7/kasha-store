@@ -18,32 +18,28 @@ export function ToastProvider({ children }) {
 
   const remove = (id) => setToasts(t => t.filter(x => x.id !== id));
 
-  const ICONS  = { success: "✅", error: "❌", info: "💡", warning: "⚠️" };
-  const COLORS = {
-    success: { bg: "#ECFDF5", border: "#6EE7B7", color: "#065F46" },
-    error:   { bg: "#FEF2F2", border: "#FCA5A5", color: "#991B1B" },
-    info:    { bg: "#EFF6FF", border: "#93C5FD", color: "#1E40AF" },
-    warning: { bg: "#FFFBEB", border: "#FCD34D", color: "#92400E" },
-  };
+  // Quiet toast: dark pill in light mode, light pill in dark mode; a small coloured dot carries the meaning.
+  const DOT = { success: "var(--ok)", error: "var(--bad)", info: "var(--accent)", warning: "var(--warn)" };
+  // Strip a leading emoji that older call sites still pass in the message.
+  const clean = (m) => String(m ?? "").replace(/^\s*(?:[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}]\u{FE0F}?\s*)+/u, "");
 
   return (
     <ToastCtx.Provider value={toast}>
       {children}
-      <div style={{ position: "fixed", top: 20, [isRtl ? "right" : "left"]: 20, zIndex: 9999, display: "flex", flexDirection: "column", gap: 10, direction: isRtl ? "rtl" : "ltr", fontFamily: "'Tajawal',sans-serif" }}>
+      <div style={{ position: "fixed", top: 20, [isRtl ? "right" : "left"]: 20, zIndex: 9999, display: "flex", flexDirection: "column", gap: 10, direction: isRtl ? "rtl" : "ltr", fontFamily: "var(--font-body)" }}>
         {toasts.map(t => {
-          const c = COLORS[t.type] || COLORS.info;
           return (
-            <div key={t.id}
-              style={{ display: "flex", alignItems: "center", gap: 10, background: c.bg, border: `1.5px solid ${c.border}`, color: c.color, borderRadius: 14, padding: "12px 16px", minWidth: 260, maxWidth: 360, boxShadow: "0 8px 24px rgba(0,0,0,.12)", animation: "toastIn .3s ease both", cursor: "pointer", fontWeight: 700, fontSize: 14 }}
+            <div key={t.id} role="status"
+              style={{ display: "flex", alignItems: "center", gap: 12, background: "var(--text)", color: "var(--bg)", borderRadius: "var(--radius-lg)", padding: "13px 18px", minWidth: 240, maxWidth: 380, boxShadow: "var(--shadow-lg)", animation: "toastIn .35s var(--ease) both", cursor: "pointer", fontWeight: 500, fontSize: 14 }}
               onClick={() => remove(t.id)}>
-              <span style={{ fontSize: 18, flexShrink: 0 }}>{ICONS[t.type]}</span>
-              <span style={{ flex: 1 }}>{t.msg}</span>
-              <span style={{ opacity: .5, fontSize: 16, flexShrink: 0 }}>×</span>
+              <span style={{ width: 8, height: 8, borderRadius: "50%", background: DOT[t.type] || DOT.info, flexShrink: 0 }} />
+              <span style={{ flex: 1 }}>{clean(t.msg)}</span>
+              <span style={{ opacity: .45, fontSize: 16, flexShrink: 0 }}>×</span>
             </div>
           );
         })}
       </div>
-      <style>{`@keyframes toastIn{from{opacity:0;transform:translateX(-20px)}to{opacity:1;transform:translateX(0)}}`}</style>
+      <style>{`@keyframes toastIn{from{opacity:0;transform:translateY(-10px) scale(.97)}to{opacity:1;transform:none}}`}</style>
     </ToastCtx.Provider>
   );
 }

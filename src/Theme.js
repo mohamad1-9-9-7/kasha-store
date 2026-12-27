@@ -1,113 +1,117 @@
 // ===== نظام التصميم الموحد لمتجر كشخة =====
 
+// نظام ألوان دافئ (terracotta + كريمي) — بعيد عن ألوان AI الكلاسيكية
 export const C = {
-  primary: "#6366F1",
-  primaryDark: "#4F46E5",
-  primaryLight: "#EEF2FF",
-  accent: "#F59E0B",
-  accentLight: "#FFFBEB",
-  success: "#10B981",
-  successLight: "#ECFDF5",
-  danger: "#EF4444",
-  dangerLight: "#FEF2F2",
-  pink: "#EC4899",
-  pinkLight: "#FDF2F8",
-  text: "#1E293B",
-  textMuted: "#64748B",
-  textLight: "#94A3B8",
-  bg: "#F8FAFC",
+  primary: "#8B3A2C",       // طوبي دافئ
+  primaryDark: "#6B2B20",
+  primaryLight: "#F5EBE6",  // وردي كريمي
+  accent: "#B8935A",        // ذهبي مكتوم
+  accentLight: "#F7F1E8",
+  success: "#4A6B4A",       // أخضر زيتوني
+  successLight: "#EEF2EC",
+  danger: "#A83E2B",        // طوبي أعمق للتحذير
+  dangerLight: "#FBEEE9",
+  pink: "#B8655D",          // وردي ترابي
+  pinkLight: "#F5EBE9",
+  text: "#1A1A1A",          // فحمي (مش أسود صرف)
+  textMuted: "#6B6B6B",
+  textLight: "#999999",
+  bg: "#FAF7F2",            // كريمي دافئ
   bgCard: "#FFFFFF",
-  border: "#E2E8F0",
-  borderFocus: "#6366F1",
+  border: "var(--line)",        // بيج ناعم
+  borderFocus: "var(--accent)",
 };
 
+// gradients محذوفة — نستخدم ألوان مسطحة فقط
+// (الاسم محفوظ للتوافق مع الاستيرادات القديمة لكن القيمة لون مسطح)
 export const grad = {
-  primary: "linear-gradient(135deg, #6366F1 0%, #8B5CF6 100%)",
-  accent: "linear-gradient(135deg, #F59E0B 0%, #F97316 100%)",
-  pink: "linear-gradient(135deg, #EC4899 0%, #F97316 100%)",
-  hero: "linear-gradient(135deg, #6366F1 0%, #EC4899 50%, #F59E0B 100%)",
+  primary: "#8B3A2C",
+  accent: "#B8935A",
+  pink: "#B8655D",
+  hero: "#1A1A1A",
 };
 
 export const shadow = {
-  sm: "0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04)",
-  md: "0 4px 12px rgba(0,0,0,0.08), 0 2px 4px rgba(0,0,0,0.04)",
-  lg: "0 10px 30px rgba(0,0,0,0.10), 0 4px 8px rgba(0,0,0,0.04)",
-  primary: "0 8px 20px rgba(99,102,241,0.30)",
-  accent: "0 8px 20px rgba(245,158,11,0.30)",
+  sm: "0 1px 2px rgba(26,26,26,0.04)",
+  md: "0 2px 6px rgba(26,26,26,0.06)",
+  lg: "0 6px 18px rgba(26,26,26,0.08)",
+  primary: "none",
+  accent: "none",
 };
 
 export const r = {
-  sm: 8,
-  md: 12,
-  lg: 16,
-  xl: 20,
+  sm: 2,
+  md: 4,
+  lg: 6,
+  xl: 8,
   full: 999,
 };
 
 export const card = {
-  background: "#FFFFFF",
-  borderRadius: 16,
-  border: "1px solid #E2E8F0",
-  boxShadow: "0 4px 12px rgba(0,0,0,0.08), 0 2px 4px rgba(0,0,0,0.04)",
+  background: "var(--surface)",
+  borderRadius: "var(--radius)",
+  border: "1px solid var(--line)",
+  boxShadow: "none",
   padding: "20px",
 };
 
 export const inputBase = {
   width: "100%",
   padding: "12px 14px",
-  borderRadius: 12,
-  border: "1.5px solid #E2E8F0",
+  borderRadius: "var(--radius)",
+  border: "1px solid var(--line)",
   fontSize: 15,
-  color: "#1E293B",
-  background: "#FFFFFF",
+  color: "var(--text)",
+  background: "var(--surface)",
   outline: "none",
-  transition: "border-color 0.18s, box-shadow 0.18s",
+  transition: "border-color 0.18s",
   boxSizing: "border-box",
 };
 
 export const btnPrimary = {
-  background: "linear-gradient(135deg, #6366F1 0%, #8B5CF6 100%)",
-  color: "#FFFFFF",
+  background: "var(--ink)",
+  color: "var(--on-ink)",
   border: "none",
-  borderRadius: 12,
-  padding: "12px 20px",
-  fontWeight: 700,
-  fontSize: 15,
+  borderRadius: "var(--radius)",
+  padding: "12px 24px",
+  fontWeight: 600,
+  fontSize: 14,
+  letterSpacing: 0.3,
   cursor: "pointer",
-  boxShadow: "0 8px 20px rgba(99,102,241,0.30)",
-  transition: "transform 0.15s, box-shadow 0.15s",
-  fontFamily: "'Tajawal', sans-serif",
+  transition: "background 0.15s",
+  fontFamily: "var(--font-body)",
 };
 
 export const btnSecondary = {
-  background: "#EEF2FF",
-  color: "#6366F1",
-  border: "1.5px solid #6366F1",
-  borderRadius: 12,
-  padding: "11px 20px",
-  fontWeight: 700,
-  fontSize: 15,
+  background: "transparent",
+  color: "var(--text)",
+  border: "1px solid var(--text)",
+  borderRadius: "var(--radius)",
+  padding: "11px 22px",
+  fontWeight: 600,
+  fontSize: 14,
+  letterSpacing: 0.3,
   cursor: "pointer",
   transition: "background 0.15s",
-  fontFamily: "'Tajawal', sans-serif",
+  fontFamily: "var(--font-body)",
 };
 
 export const btnDanger = {
-  background: "#FEF2F2",
-  color: "#EF4444",
-  border: "1.5px solid #EF4444",
-  borderRadius: 12,
-  padding: "10px 16px",
-  fontWeight: 700,
-  fontSize: 14,
+  background: "transparent",
+  color: "#A83E2B",
+  border: "1px solid #A83E2B",
+  borderRadius: "var(--radius)",
+  padding: "10px 18px",
+  fontWeight: 600,
+  fontSize: 13,
   cursor: "pointer",
-  fontFamily: "'Tajawal', sans-serif",
+  fontFamily: "var(--font-body)",
 };
 
 export const navbarStyle = {
-  background: "#FFFFFF",
-  borderBottom: "1px solid #E2E8F0",
-  boxShadow: "0 1px 3px rgba(0,0,0,0.06)",
+  background: "var(--surface)",
+  borderBottom: "1px solid var(--line)",
+  boxShadow: "none",
   padding: "14px 24px",
   display: "flex",
   alignItems: "center",
@@ -119,11 +123,9 @@ export const navbarStyle = {
 
 export const logoStyle = {
   fontSize: 22,
-  fontWeight: 900,
-  background: "linear-gradient(135deg, #6366F1 0%, #EC4899 50%, #F59E0B 100%)",
-  WebkitBackgroundClip: "text",
-  backgroundClip: "text",
-  color: "transparent",
+  fontWeight: 700,
+  letterSpacing: -0.5,
+  color: "var(--text)",
 };
 
 export const safeParse = (k, fb = null) => {
@@ -194,11 +196,11 @@ export const prodDesc = (p) => {
 };
 
 export const focusIn = (e) => {
-  e.target.style.borderColor = "#6366F1";
-  e.target.style.boxShadow = "0 0 0 3px rgba(99,102,241,0.15)";
+  e.target.style.borderColor = "var(--text)";
+  e.target.style.boxShadow = "0 0 0 3px transparent";
 };
 
 export const focusOut = (e) => {
-  e.target.style.borderColor = "#E2E8F0";
+  e.target.style.borderColor = "var(--line)";
   e.target.style.boxShadow = "none";
 };

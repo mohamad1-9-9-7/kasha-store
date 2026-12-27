@@ -4,7 +4,7 @@ import { apiFetch } from "../api";
 const DEFAULTS = {
   storeName: "كشخة",
   whatsapp: "971585446473",
-  announcement: "🚚 توصيل مجاني للطلبات فوق 200 درهم",
+  announcement: "توصيل مجاني للطلبات فوق 200 درهم",
   instagram: "",
   tiktok: "",
   facebook: "",
@@ -34,24 +34,38 @@ function readCache() {
   catch { return null; }
 }
 
+// One request shared by every component on the page (header, footer, cart…).
+let inflight = null;
+let inflightAt = 0;
+function fetchSettings() {
+  if (!inflight || Date.now() - inflightAt > 30_000) {
+    inflightAt = Date.now();
+    inflight = apiFetch("/api/settings").catch((e) => { inflight = null; throw e; });
+  }
+  return inflight;
+}
+
 export function useSettings() {
   const [settings, setSettings] = useState(() => ({ ...DEFAULTS, ...(readCache() || {}) }));
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    apiFetch("/api/settings")
+    let alive = true;
+    fetchSettings()
       .then((data) => {
         const merged = { ...DEFAULTS, ...data };
-        setSettings(merged);
+        if (alive) setSettings(merged);
         try { localStorage.setItem(CACHE_KEY, JSON.stringify(merged)); } catch {}
       })
       .catch(() => {})
-      .finally(() => setLoading(false));
+      .finally(() => alive && setLoading(false));
+    return () => { alive = false; };
   }, []);
 
   return { settings, loading };
 }
 
 export async function saveSettings(data) {
+  inflight = null; // next read gets the new values
   return apiFetch("/api/settings", { method: "PUT", body: data });
 }

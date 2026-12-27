@@ -1,10 +1,13 @@
-require("dotenv").config();
+require("./env");
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
+const compression = require("compression");
 const crypto = require("crypto");
 const rateLimit = require("express-rate-limit");
+const { ipKeyGenerator } = require("express-rate-limit");
 const { initDB, pool } = require("./db");
+const { cacheGET, invalidateOnWrite } = require("./lib/responseCache");
 
 const app = express();
 
@@ -35,6 +38,10 @@ process.on("uncaughtException", (err) => {
 // Security headers
 app.use(helmet());
 
+// gzip JSON responses — the /products endpoint can be a few hundred KB; gzip
+// cuts it to a fraction without any client-side change.
+app.use(compression());
+
 // CORS — allow configured frontend URL(s), plus any localhost origin so the
 // dev server (5173, 5174, …) and Vite preview don't get blocked when hitting
 // the deployed backend. Localhost can never be reached by an external attacker
@@ -57,47 +64,103 @@ app.use(
   })
 );
 
+// Stripe webhook needs the raw body for signature checks — mount before express.json.
+// Any write under /api clears the public response cache (see lib/responseCache.js).
+app.use("/api", invalidateOnWrite);
+
+const payments = require("./routes/payments");
+app.post("/api/payments/webhook", express.raw({ type: "application/json", limit: "1mb" }), payments.webhookHandler);
+
 app.use(express.json({ limit: "5mb" }));
 
-// Rate limiting — tighter on auth endpoints, general limit on everything else
+// Rate limiting — tighter on auth endpoints, general limit on everything else.
+// Per-IP cap is a safety net against a single abusive source. Per-phone cap on
+// /login buckets each target phone separately, so one user (or one attacker
+// targeting one account) can't lock out the admin or other users from the
+// same NAT'd IP.
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 20,
+  max: 60,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "عدد محاولات كبير، حاول لاحقاً" },
 });
+const loginByPhoneLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  // ipKeyGenerator handles IPv6 subnet grouping per express-rate-limit v7.
+  // Without it, IPv6 clients throw ERR_ERL_KEY_GEN_IPV6 at request time.
+  keyGenerator: (req, res) => {
+    const phone = String(req.body?.phone || "").replace(/\D/g, "").slice(-9) || "none";
+    return `${ipKeyGenerator(req, res)}:${phone}`;
+  },
+  skipSuccessfulRequests: true,
+  message: { error: "محاولات فاشلة كثيرة لهذا الحساب، جرّب بعد 15 دقيقة" },
+});
+// 120/min per IP was too tight: a whole mobile carrier NAT shares one IP and got
+// 429 after ~95 page views. 600/min still stops a single script hammering the API.
 const generalLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 120,
+  max: Number(process.env.GENERAL_RATE_LIMIT_PER_MIN) || 600,
   standardHeaders: true,
   legacyHeaders: false,
 });
 
-app.use("/api/auth", authLimiter, require("./routes/auth"));
+// Order matters: per-phone limiter runs first on /login so admin can still log
+// in when another phone (user or attacker) has exhausted its bucket.
+const otpSendLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req, res) =>
+    `${ipKeyGenerator(req, res)}:${String(req.body?.email || "").toLowerCase()}`,
+  message: { error: "طلبات كثيرة لإرسال الرمز، جرّب بعد ساعة" },
+});
+const authRoutes = require("./routes/auth");
+app.use("/api/auth/login", loginByPhoneLimiter);
+app.use("/api/auth/email/send-otp", otpSendLimiter);
+app.use("/api/auth", authLimiter, authRoutes);
 app.use(generalLimiter);
-app.use("/api/products", require("./routes/products"));
-app.use("/api/categories", require("./routes/categories"));
+// Public catalog reads are cached for 30s (anonymous only, cleared on any write).
+app.use("/api/products", cacheGET(30 * 1000), require("./routes/products"));
+app.use("/api/categories", cacheGET(30 * 1000), require("./routes/categories"));
 app.use("/api/orders", require("./routes/orders"));
 app.use("/api/coupons", require("./routes/coupons"));
-app.use("/api/settings", require("./routes/settings"));
+app.use("/api/settings", cacheGET(30 * 1000), require("./routes/settings"));
 app.use("/api/users", require("./routes/users"));
 app.use("/api/ratings", require("./routes/ratings"));
 app.use("/api/abandoned-carts", require("./routes/abandonedCarts"));
+app.use("/api/shared-carts", require("./routes/sharedCarts"));
+// Hearts: the public counts are cached like the catalog (a write under /api clears the cache).
+app.use("/api/likes", cacheGET(30 * 1000), require("./routes/likes"));
+app.use("/api/saved", require("./routes/saved"));
+app.use("/api/cycles", require("./routes/cycles"));
 app.use("/api/backup", require("./routes/backup"));
+app.use("/api/delivery", require("./routes/delivery"));
+app.use("/api/stock-alerts", require("./routes/stockAlerts"));
+app.use("/api/payments", payments.router);
+app.use("/api/client-errors", require("./routes/clientErrors"));
+
+app.use("/", require("./routes/seo")); // /sitemap.xml, /robots.txt
+app.use("/", require("./routes/seoProduct")); // /seo/product/:id (crawlers), /feed.xml
 
 app.get("/", (req, res) => res.json({ status: "كشخة backend يشتغل ✅" }));
 
 // Health probe — used by Render and uptime monitors.
 // Verifies DB connectivity, doesn't expose internals.
-app.get("/healthz", async (req, res) => {
+async function healthHandler(req, res) {
   try {
     await pool.query("SELECT 1");
     res.json({ ok: true, ts: new Date().toISOString() });
   } catch (e) {
     res.status(503).json({ ok: false });
   }
-});
+}
+app.get("/healthz", healthHandler);
+app.get("/api/health", healthHandler); // same probe, under /api for uptime tools
 
 // Centralized error handler — hides internals from the client, but logs
 // enough context (request id, route, method, status, message) to debug.
@@ -118,7 +181,7 @@ app.use((err, req, res, next) => {
   res.status(status).json({ error: "خطأ في الخادم", rid: req.id });
 });
 
-const PORT = process.env.PORT || 3001;
+const PORT = process.env.PORT || 3002;
 const server = initDB()
   .then(() => app.listen(PORT, () => console.log(`🚀 Server on port ${PORT}`)))
   .catch((e) => {

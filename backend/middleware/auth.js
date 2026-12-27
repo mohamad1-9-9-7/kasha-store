@@ -26,6 +26,14 @@ function requireAuth(req, res, next) {
   }
 }
 
+// A signed-in customer (role "user"). The admin account is refused.
+function requireCustomer(req, res, next) {
+  requireAuth(req, res, () => {
+    if (req.user?.role !== "user") return res.status(403).json({ error: "ممنوع" });
+    next();
+  });
+}
+
 function requireAdmin(req, res, next) {
   requireAuth(req, res, () => {
     if (req.user?.role !== "admin") return res.status(403).json({ error: "ممنوع" });
@@ -33,4 +41,4 @@ function requireAdmin(req, res, next) {
   });
 }
 
-module.exports = { requireAuth, requireAdmin, verifyToken };
+module.exports = { requireAuth, requireAdmin, requireCustomer, verifyToken };

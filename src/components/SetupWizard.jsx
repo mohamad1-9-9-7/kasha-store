@@ -13,7 +13,7 @@ export function markWizardDone() {
 
 const STEPS = [
   {
-    id: "store", icon: "🏪", title: "معلومات متجرك",
+    id: "store", title: "معلومات متجرك",
     desc: "لنبلّش بالأساسيات. هي المعلومات اللي بتظهر للعملاء.",
     fields: [
       { key: "storeName", label: "اسم المتجر", placeholder: "كشخة", required: true },
@@ -22,7 +22,7 @@ const STEPS = [
     ],
   },
   {
-    id: "shipping", icon: "🚚", title: "الشحن والطلبات",
+    id: "shipping", title: "الشحن والطلبات",
     desc: "احدد كيف بيكون الشحن وكم رسومه.",
     fields: [
       { key: "freeShipThreshold", label: "حد الشحن المجاني (درهم)", placeholder: "200", type: "number", hint: "طلبات فوق هذا المبلغ = شحن مجاني" },
@@ -31,7 +31,7 @@ const STEPS = [
     ],
   },
   {
-    id: "social", icon: "📲", title: "السوشيال ميديا",
+    id: "social", title: "السوشيال ميديا",
     desc: "الروابط اللي بتظهر بالفوتر. تقدر تتخطى هالخطوة.",
     fields: [
       { key: "instagram", label: "رابط إنستغرام", placeholder: "https://instagram.com/...", dir: "ltr" },
@@ -69,28 +69,27 @@ export default function SetupWizard({ onClose, onSave, initialSettings = {} }) {
     <div style={{
       position: "fixed", inset: 0, background: "rgba(15,23,42,.8)", zIndex: 1200,
       display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
-      fontFamily: "'Tajawal',sans-serif", direction: "rtl",
+      fontFamily: "var(--font-body)", direction: "rtl",
     }}>
       <style>{`@keyframes wzIn{from{opacity:0;transform:translateY(16px)}to{opacity:1}}`}</style>
       <div style={{
-        background: "#fff", borderRadius: 22, maxWidth: 560, width: "100%", maxHeight: "90vh",
-        overflow: "auto", boxShadow: "0 24px 64px rgba(0,0,0,.4)", animation: "wzIn .3s ease",
+        background: "var(--surface)", borderRadius: "var(--radius-lg)", maxWidth: 560, width: "100%", maxHeight: "90vh",
+        overflow: "auto", boxShadow: "none", animation: "wzIn .3s ease",
       }}>
         {/* هيدر مع شريط تقدّم */}
-        <div style={{ background: "linear-gradient(135deg,#6366F1,#8B5CF6)", padding: "22px 24px", color: "#fff" }}>
+        <div style={{ background: "var(--ink)", padding: "22px 24px", color: "var(--on-ink)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-            <span style={{ fontWeight: 800, fontSize: 14, opacity: 0.9 }}>خطوة {step + 1} من {STEPS.length}</span>
-            <button onClick={skip} style={{ background: "rgba(255,255,255,.15)", color: "#fff", border: "none", borderRadius: 999, padding: "4px 12px", fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: "'Tajawal',sans-serif" }}>تخطّي</button>
+            <span style={{ fontWeight: 600, fontSize: 14, opacity: 0.9 }}>خطوة {step + 1} من {STEPS.length}</span>
+            <button onClick={skip} style={{ background: "rgba(255,255,255,.15)", color: "#fff", border: "none", borderRadius: 999, padding: "4px 12px", fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: "var(--font-body)" }}>تخطّي</button>
           </div>
           <div style={{ display: "flex", gap: 6, marginBottom: 16 }}>
             {STEPS.map((_, i) => (
-              <div key={i} style={{ flex: 1, height: 4, borderRadius: 2, background: i <= step ? "#fff" : "rgba(255,255,255,.3)", transition: "background .3s" }} />
+              <div key={i} style={{ flex: 1, height: 4, borderRadius: 2, background: i <= step ? "var(--surface)" : "rgba(255,255,255,.3)", transition: "background .3s" }} />
             ))}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <div style={{ width: 52, height: 52, borderRadius: 14, background: "rgba(255,255,255,.18)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26 }}>{current.icon}</div>
             <div>
-              <h2 style={{ margin: 0, fontSize: 20, fontWeight: 900 }}>{current.title}</h2>
+              <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>{current.title}</h2>
               <p style={{ margin: "4px 0 0", fontSize: 13, opacity: 0.9, lineHeight: 1.5 }}>{current.desc}</p>
             </div>
           </div>
@@ -101,8 +100,8 @@ export default function SetupWizard({ onClose, onSave, initialSettings = {} }) {
           <div style={{ display: "grid", gap: 14 }}>
             {current.fields.map((f) => (
               <div key={f.key}>
-                <label style={{ display: "block", marginBottom: 6, fontWeight: 700, fontSize: 13, color: "#334155" }}>
-                  {f.label} {f.required && <span style={{ color: "#EF4444" }}>*</span>}
+                <label style={{ display: "block", marginBottom: 6, fontWeight: 700, fontSize: 13, color: "var(--text-2)" }}>
+                  {f.label} {f.required && <span style={{ color: "var(--bad)" }}>*</span>}
                 </label>
                 <input
                   type={f.type || "text"}
@@ -113,7 +112,7 @@ export default function SetupWizard({ onClose, onSave, initialSettings = {} }) {
                   onFocus={focusIn}
                   onBlur={focusOut}
                 />
-                {f.hint && <div style={{ fontSize: 11, color: "#64748B", marginTop: 4 }}>{f.hint}</div>}
+                {f.hint && <div style={{ fontSize: 11, color: "var(--text-2)", marginTop: 4 }}>{f.hint}</div>}
               </div>
             ))}
           </div>
@@ -125,10 +124,10 @@ export default function SetupWizard({ onClose, onSave, initialSettings = {} }) {
             onClick={() => step > 0 && setStep(step - 1)}
             disabled={step === 0}
             style={{
-              background: step === 0 ? "#F1F5F9" : "#EEF2FF", color: step === 0 ? "#CBD5E1" : "#6366F1",
-              border: "none", borderRadius: 12, padding: "11px 20px",
-              fontWeight: 800, fontSize: 13, cursor: step === 0 ? "not-allowed" : "pointer",
-              fontFamily: "'Tajawal',sans-serif",
+              background: step === 0 ? "var(--surface-2)" : "var(--tint)", color: step === 0 ? "var(--line-strong)" : "var(--text)",
+              border: "none", borderRadius: "var(--radius)", padding: "11px 20px",
+              fontWeight: 600, fontSize: 13, cursor: step === 0 ? "not-allowed" : "pointer",
+              fontFamily: "var(--font-body)",
             }}
           >
             → السابق
@@ -142,7 +141,7 @@ export default function SetupWizard({ onClose, onSave, initialSettings = {} }) {
               cursor: canNext() && !saving ? "pointer" : "not-allowed",
             }}
           >
-            {saving ? "⏳ جاري الحفظ..." : isLast ? "✅ إنهاء" : "التالي ←"}
+            {saving ? "جاري الحفظ..." : isLast ? "إنهاء" : "التالي ←"}
           </button>
         </div>
       </div>

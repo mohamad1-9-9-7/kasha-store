@@ -1,12 +1,29 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useProducts } from "../hooks/useProducts";
+import { apiFetch } from "../api";
 import { fuzzySearch, normalize } from "../utils/fuzzySearch";
 import { fmt, fmtPrice, prodName } from "../Theme";
 import { useLang } from "../context/LanguageContext";
+import { ISearch, IClock, IBox } from "./ui/icons";
 
 const RECENT_KEY = "recentSearches";
 const MAX_RECENT = 5;
+
+// Lazy, cached fetch so autocomplete does not pull the full catalogue on every
+// page load. Only runs the first time the user actually opens the search box.
+let catalogueCache = null;
+let catalogueInFlight = null;
+function loadCatalogue() {
+  if (catalogueCache) return Promise.resolve(catalogueCache);
+  if (catalogueInFlight) return catalogueInFlight;
+  catalogueInFlight = apiFetch("/api/products")
+    .then((data) => {
+      catalogueCache = Array.isArray(data) ? data : data?.items || [];
+      return catalogueCache;
+    })
+    .finally(() => { catalogueInFlight = null; });
+  return catalogueInFlight;
+}
 
 function getRecent() {
   try { return JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); } catch { return []; }
@@ -18,7 +35,7 @@ function pushRecent(q) {
 }
 
 export default function SearchAutocomplete({ placeholder, style, onClose }) {
-  const { products } = useProducts();
+  const [products, setProducts] = useState(catalogueCache || []);
   const { lang } = useLang();
   const isAr = lang === "ar";
   const navigate = useNavigate();
@@ -27,6 +44,14 @@ export default function SearchAutocomplete({ placeholder, style, onClose }) {
   const [activeIdx, setActiveIdx] = useState(-1);
   const inputRef = useRef(null);
   const wrapRef = useRef(null);
+
+  // Load the catalogue lazily — only after the user focuses the input.
+  useEffect(() => {
+    if (!open || products.length) return;
+    let active = true;
+    loadCatalogue().then((data) => { if (active) setProducts(data); });
+    return () => { active = false; };
+  }, [open, products.length]);
 
   const suggestions = useMemo(() => {
     const res = fuzzySearch(products || [], q, 8);
@@ -84,17 +109,17 @@ export default function SearchAutocomplete({ placeholder, style, onClose }) {
         onChange={(e) => { setQ(e.target.value); setActiveIdx(-1); setOpen(true); }}
         onFocus={() => setOpen(true)}
         onKeyDown={onKey}
-        placeholder={placeholder || (isAr ? "🔍 ابحث عن منتج..." : "🔍 Search products...")}
+        placeholder={placeholder || (isAr ? "ابحث عن منتج..." : "Search products...")}
         style={{
           width: "100%",
           padding: "10px 44px 10px 16px",
-          borderRadius: 12,
-          border: "1.5px solid #E2E8F0",
+          borderRadius: "var(--radius)",
+          border: "1.5px solid var(--line)",
           fontSize: 14,
           outline: "none",
-          background: "#F8FAFC",
+          background: "var(--bg)",
           boxSizing: "border-box",
-          fontFamily: "'Tajawal',sans-serif",
+          fontFamily: "var(--font-body)",
           transition: "border-color .2s, box-shadow .2s",
         }}
       />
@@ -110,12 +135,10 @@ export default function SearchAutocomplete({ placeholder, style, onClose }) {
           border: "none",
           cursor: "pointer",
           fontSize: 17,
-          color: "#94A3B8",
+          color: "var(--text-3)",
           padding: 4,
         }}
-      >
-        🔍
-      </button>
+      ></button>
 
       {(showRecent || showResults || showNoMatch) && (
         <div
@@ -124,9 +147,9 @@ export default function SearchAutocomplete({ placeholder, style, onClose }) {
             top: "calc(100% + 6px)",
             left: 0,
             right: 0,
-            background: "#fff",
-            border: "1px solid #E2E8F0",
-            borderRadius: 14,
+            background: "var(--surface)",
+            border: "1px solid var(--line)",
+            borderRadius: "var(--radius-lg)",
             boxShadow: "0 20px 50px rgba(15,23,42,.14)",
             overflow: "hidden",
             zIndex: 1200,
@@ -139,7 +162,7 @@ export default function SearchAutocomplete({ placeholder, style, onClose }) {
 
           {showRecent && (
             <div>
-              <div style={{ padding: "10px 14px", fontSize: 11, fontWeight: 800, color: "#94A3B8", textTransform: "uppercase", letterSpacing: 1 }}>
+              <div style={{ padding: "10px 14px", fontSize: 11, fontWeight: 600, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: 1 }}>
                 {isAr ? "عمليات البحث الأخيرة" : "Recent searches"}
               </div>
               {recent.map((r) => (
@@ -156,14 +179,14 @@ export default function SearchAutocomplete({ placeholder, style, onClose }) {
                     border: "none",
                     cursor: "pointer",
                     fontSize: 14,
-                    color: "#334155",
-                    fontFamily: "'Tajawal',sans-serif",
+                    color: "var(--text-2)",
+                    fontFamily: "var(--font-body)",
                     textAlign: isAr ? "right" : "left",
                   }}
-                  onMouseOver={(e) => (e.currentTarget.style.background = "#F8FAFC")}
+                  onMouseOver={(e) => (e.currentTarget.style.background = "var(--bg)")}
                   onMouseOut={(e) => (e.currentTarget.style.background = "transparent")}
                 >
-                  <span style={{ fontSize: 14, color: "#94A3B8" }}>🕘</span>
+                  <span style={{ fontSize: 14, color: "var(--text-3)" }}><IClock size={18} /></span>
                   <span>{r}</span>
                 </button>
               ))}
@@ -181,25 +204,25 @@ export default function SearchAutocomplete({ placeholder, style, onClose }) {
                 gap: 12,
                 width: "100%",
                 padding: "10px 14px",
-                background: activeIdx === i ? "#EEF2FF" : "transparent",
+                background: activeIdx === i ? "var(--tint)" : "transparent",
                 border: "none",
                 cursor: "pointer",
-                fontFamily: "'Tajawal',sans-serif",
+                fontFamily: "var(--font-body)",
                 textAlign: isAr ? "right" : "left",
               }}
             >
-              <div style={{ width: 44, height: 44, borderRadius: 10, overflow: "hidden", background: "#F1F5F9", flexShrink: 0 }}>
+              <div style={{ width: 44, height: 44, borderRadius: "var(--radius)", overflow: "hidden", background: "var(--surface-2)", flexShrink: 0 }}>
                 {p.image ? (
                   <img src={p.image} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                 ) : (
-                  <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20 }}>📦</div>
+                  <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20 }}><IBox size={18} /></div>
                 )}
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 700, fontSize: 14, color: "#0F172A", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{prodName(p)}</div>
-                <div style={{ fontSize: 11, color: "#94A3B8" }}>{p.category}{p.brand ? ` · ${p.brand}` : ""}</div>
+                <div style={{ fontWeight: 600, fontSize: 14, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{prodName(p)}</div>
+                <div style={{ fontSize: 11, color: "var(--text-3)" }}>{p.category}{p.brand ? ` · ${p.brand}` : ""}</div>
               </div>
-              <div style={{ fontWeight: 900, color: "#6366F1", fontSize: 14, flexShrink: 0 }}>{fmtPrice(p.price)}</div>
+              <div style={{ fontWeight: 600, color: "var(--text)", fontSize: 14, flexShrink: 0 }}>{fmtPrice(p.price)}</div>
             </button>
           ))}
 
@@ -210,14 +233,14 @@ export default function SearchAutocomplete({ placeholder, style, onClose }) {
                 display: "block",
                 width: "100%",
                 padding: "12px 14px",
-                background: "#F8FAFC",
+                background: "var(--bg)",
                 border: "none",
-                borderTop: "1px solid #F1F5F9",
+                borderTop: "1px solid var(--line)",
                 cursor: "pointer",
-                fontWeight: 800,
+                fontWeight: 600,
                 fontSize: 13,
-                color: "#6366F1",
-                fontFamily: "'Tajawal',sans-serif",
+                color: "var(--text)",
+                fontFamily: "var(--font-body)",
                 textAlign: "center",
               }}
             >
@@ -226,8 +249,8 @@ export default function SearchAutocomplete({ placeholder, style, onClose }) {
           )}
 
           {showNoMatch && (
-            <div style={{ padding: "20px 14px", textAlign: "center", color: "#94A3B8", fontSize: 13 }}>
-              <div style={{ fontSize: 28, marginBottom: 6 }}>😕</div>
+            <div style={{ padding: "20px 14px", textAlign: "center", color: "var(--text-3)", fontSize: 13 }}>
+              <div style={{ display: "flex", justifyContent: "center", color: "var(--text-3)", marginBottom: 6 }}><ISearch size={28} sw={1.2} /></div>
               {isAr ? `لا توجد نتائج لـ "${q}"` : `No matches for "${q}"`}
               <div style={{ fontSize: 11, marginTop: 4 }}>{isAr ? "جرّب كتابة أخرى" : "Try different wording"}</div>
             </div>
