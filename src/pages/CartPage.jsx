@@ -66,7 +66,7 @@ export default function CartPage() {
   const cartCtx   = useContext(CartContext);
   const { lang }  = useLang();
   const { toggle: wishlistToggle, isWishlisted } = useWishlist();
-  const { products: allProducts } = useProducts();
+  const { products: allProducts, refresh: refreshProducts } = useProducts();
   const { settings: storeSettings } = useSettings();
 
   const t  = k => T[lang]?.[k] ?? T.ar[k] ?? k;
@@ -90,7 +90,6 @@ export default function CartPage() {
   const [loading, setLoading] = useState(false);
   const [couponInput, setCouponInput]     = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState(null);
-  const [couponDiscount, setCouponDiscount] = useState(0);
   const [couponError, setCouponError]     = useState("");
   const [redeemPoints, setRedeemPoints]   = useState(false);
 
@@ -203,10 +202,9 @@ export default function CartPage() {
       const c = await validateCouponCode(code);
       const subtotalNum = Number(subtotal) || 0;
       const minOrder = Number(c.minOrder) || 0;
-      const discount = previewCouponDiscount(c, subtotalNum);
       if (subtotalNum < minOrder) {
         setCouponError(isAr ? `الحد الأدنى للطلب ${fmt(minOrder)}` : `Minimum order ${fmt(minOrder)}`);
-        setAppliedCoupon(null); setCouponDiscount(0);
+        setAppliedCoupon(null);
         return;
       }
       setCouponError("");
@@ -216,10 +214,9 @@ export default function CartPage() {
     } catch (e) {
       setCouponError(e?.message || (isAr ? "رمز الكوبون غير صحيح" : "Invalid coupon code"));
       setAppliedCoupon(null);
-      setCouponDiscount(0);
     }
   };
-  const removeCoupon = () => { setAppliedCoupon(null); setCouponDiscount(0); setCouponInput(""); setCouponError(""); };
+  const removeCoupon = () => { setAppliedCoupon(null); setCouponInput(""); setCouponError(""); };
 
   /* ── تحديد الموقع ── */
   const pickLocation = () => {
@@ -376,6 +373,11 @@ export default function CartPage() {
       }
 
       clearCart();
+
+      // Server already decremented stock inside the order transaction. Refetch
+      // products so the customer sees the new stock counts on subsequent
+      // category/product pages (without a hard reload). Fire-and-forget.
+      refreshProducts?.().catch(() => {});
 
       // Analytics: Purchase event — use server's grandTotal so it matches what the user paid
       try {

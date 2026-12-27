@@ -37,7 +37,6 @@ const UsersList         = lazy(() => import("./pages/UsersList"));
 const CustomerRecord     = lazy(() => import("./pages/CustomerRecord"));
 const ManageCategories  = lazy(() => import("./pages/ManageCategories"));
 const AdminOrders       = lazy(() => import("./pages/AdminOrders"));
-const CouponsPage       = lazy(() => import("./pages/CouponsPage"));
 const BulkImport        = lazy(() => import("./pages/BulkImport"));
 const AdminCycles       = lazy(() => import("./pages/AdminCycles"));
 
@@ -83,10 +82,16 @@ function App() {
   useEffect(() => { document.body.classList.toggle("sf-ambient", !isAdminPath); }, [isAdminPath]);
 
   const user = safeGetUser();
-  // Admin gate: flag + token must both exist. Server still re-validates via JWT.
+  // Admin gate: every signal must agree — `isAdmin` flag, valid token, and
+  // the cached user object's `isAdmin: true`. Earlier we accepted just flag +
+  // token, which let a regular user with a stale `isAdmin=true` flag from a
+  // shared browser see the admin UI shell (server still blocked their
+  // requests, but the experience was confusing). Server JWT remains the final
+  // authority for any actual data access.
   const isAdmin =
     localStorage.getItem("isAdmin") === "true" &&
-    !!localStorage.getItem("token");
+    !!localStorage.getItem("token") &&
+    user?.isAdmin === true;
 
   if (user === null && localStorage.getItem("user")) {
     return <div style={{ textAlign: "center", padding: "50px" }}>⏳ جاري تحميل الحساب...</div>;

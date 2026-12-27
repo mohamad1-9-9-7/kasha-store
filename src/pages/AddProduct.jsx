@@ -202,8 +202,6 @@ export default function AddProduct() {
   return (
     <AdminLayout title="منتج جديد" desc="عبّي المعلومات الأساسية، والمعاينة على الجنب بتوريك كيف رح يطلع بالمتجر.">
       <style>{`
-        @keyframes shimmer{0%{background-position:200% center}100%{background-position:-200% center}}
-        @keyframes fadeUp{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
         @media(max-width:700px){
           .ap-grid    { grid-template-columns: 1fr !important; }
           .ap-2col    { grid-template-columns: 1fr !important; }
