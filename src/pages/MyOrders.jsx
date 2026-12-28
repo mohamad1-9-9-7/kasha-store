@@ -243,7 +243,7 @@ export default function MyOrders() {
         .mo-rows { margin: 10px 0 0; }
         .mo-rows > div { display: flex; gap: 20px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
         .mo-rows dt { width: 90px; flex-shrink: 0; color: var(--text-3); }
-        .mo-rows dd { margin: 0; color: var(--text); flex: 1; }
+        .mo-rows dd { margin: 0; color: var(--text); flex: 1; min-width: 0; }
         .mo-rows small { display: block; color: var(--text-3); margin-top: 4px; }
         .mo-sum { border-bottom: none !important; font-size: 15px !important; }
         .mo-sum dd { font-weight: 600; }

@@ -129,6 +129,8 @@ body {
   background: var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
+  /* Long words with no spaces (emails, addresses, codes) wrap instead of pushing the page wider than the phone screen. */
+  overflow-wrap: anywhere;
 }
 
 ::-webkit-scrollbar { width: 6px; }
