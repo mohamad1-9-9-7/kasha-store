@@ -16,6 +16,21 @@ export const CartProvider = ({ children }) => {
     localStorage.setItem("cart", JSON.stringify(cart));
   }, [cart]);
 
+  // Cross-tab sync: another tab changed the cart. Take its copy instead of
+  // writing our older copy back over it (the write effect above would do that).
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key !== "cart") return;
+      if (e.newValue === null) { setCart([]); return; }
+      try {
+        const next = JSON.parse(e.newValue);
+        if (Array.isArray(next)) setCart(next);
+      } catch {}
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
   const addToCart = (product, qty) => {
     setCart(prev => {
       const existing = prev.find((item) => String(item.id) === String(product.id));

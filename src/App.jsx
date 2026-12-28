@@ -5,6 +5,7 @@ import MobileBottomNav from "./components/MobileBottomNav";
 import { ChromeStyles, SiteFooter } from "./components/SiteChrome";
 import AdminMobileNav from "./components/AdminMobileNav";
 import ExitIntentPopup from "./components/ExitIntentPopup";
+import { useSettings } from "./hooks/useSettings";
 
 // Eager: pages that load on first paint (homepage + most-visited storefront pages)
 import HomePage from "./pages/HomePage";
@@ -76,6 +77,10 @@ const RouteFallback = () => (
 
 function App() {
   const { pathname } = useLocation(); // also forces re-render on route change
+  // fmtPrice() reads the VAT settings from a cache that useSettings writes after
+  // the fetch. Subscribing here re-renders the tree once settings arrive, so
+  // product prices use the fresh VAT instead of last visit's.
+  useSettings();
   const ADMIN = ["/admin", "/add-product", "/customers", "/manage-categories", "/coupons", "/bulk-import", "/cycles"];
   const showFooter = !["/", "/home", "/user-login", "/register"].includes(pathname) && !pathname.startsWith("/payment") && !ADMIN.some((p) => pathname.startsWith(p));
   // Storefront pages get the glass backdrop; admin pages keep their flat look.

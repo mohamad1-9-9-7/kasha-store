@@ -36,6 +36,9 @@ export function LanguageProvider({ children }) {
 
   const setLang = (next) => {
     if (next !== "ar" && next !== "en") return;
+    // Write storage now, not in the effect below: helpers like prodName() read
+    // localStorage during render, and the effect runs after it, so they lagged one toggle behind.
+    try { localStorage.setItem(STORAGE_KEY, next); } catch {}
     setLangState(next);
   };
 
