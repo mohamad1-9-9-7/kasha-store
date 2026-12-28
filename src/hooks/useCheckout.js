@@ -2,6 +2,22 @@ import { useMemo } from "react";
 import { parseZones, cartWeight } from "../utils/shipping";
 import { computeTotals, round2 } from "../utils/pricing";
 
+/* Unit price of a cart line at today's prices: product price plus the chosen options'
+   extra price. Same rule as backend/lib/variantPrice.js (the server's version). */
+export function liveUnitPrice(product, chosen) {
+  const base = Number(product?.price) || 0;
+  const groups = Array.isArray(product?.variants) ? product.variants : [];
+  const picks = Array.isArray(chosen) ? chosen : [];
+  let extra = 0;
+  for (const grp of groups) {
+    const pick = picks.find((v) => v && v.group === grp.name);
+    if (!pick) continue;
+    const opt = (Array.isArray(grp.options) ? grp.options : []).find((o) => o && o.label === pick.value);
+    if (opt) extra += Number(opt.priceAdj) || 0;
+  }
+  return Math.max(0, Math.round((base + extra) * 100) / 100);
+}
+
 /* Discount preview calculation. The server is the source of truth for the
    final amount (recomputed on order create); this is just a UI hint. */
 export function previewCouponDiscount(coupon, subtotalRaw) {
@@ -36,10 +52,10 @@ export function useCheckout({ items, allProducts, storeSettings, emirate, coupon
 
   const maxRedeemSets = POINTS_ENABLED ? Math.floor(userPoints / POINTS_REDEEM_RATE) : 0;
 
-  const subtotal = useMemo(() => (items || []).reduce((s, it) => s + (Number(it.price) || 0) * (Number(it.qty) || 1), 0), [items]);
-
-  // Enriched cart items — pull latest name/nameEn/image/weight from products list
-  // so language toggle works for items added before the nameEn field was stored.
+  // Enriched cart items — pull latest name/nameEn/image/weight/price from the products list
+  // so language toggle works for items added before the nameEn field was stored, and the
+  // total follows price changes made after the item was added. The server charges the live
+  // price, so the cart must show it too. Falls back to the stored price if the product is unknown.
   const enrichedItems = useMemo(() => (items || []).map((it) => {
     const p = allProducts.find((x) => String(x.id) === String(it.id));
     return {
@@ -48,8 +64,14 @@ export function useCheckout({ items, allProducts, storeSettings, emirate, coupon
       nameEn: p?.nameEn ?? it.nameEn,
       image:  p?.image  ?? it.image,
       weight: p?.weight ?? it.weight ?? 0,
+      price:  p ? liveUnitPrice(p, it.variantSummary) : it.price,
     };
   }), [items, allProducts]);
+
+  const subtotal = useMemo(
+    () => enrichedItems.reduce((s, it) => s + (Number(it.price) || 0) * (Number(it.qty) || 1), 0),
+    [enrichedItems]
+  );
 
   const zones = useMemo(() => parseZones(storeSettings.shippingZones), [storeSettings.shippingZones]);
   const totalWeight = useMemo(() => cartWeight(enrichedItems), [enrichedItems]);

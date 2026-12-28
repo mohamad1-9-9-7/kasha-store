@@ -267,7 +267,7 @@ export default function CartPage() {
             city: form.city,
             address: form.address,
           },
-          items: (items || []).map(it => ({
+          items: (enrichedItems || []).map(it => ({
             id: it.id, name: it.name, price: Number(it.price) || 0,
             qty: Number(it.qty) || 1, image: it.image || "",
           })),
@@ -276,7 +276,7 @@ export default function CartPage() {
       }).catch(() => {});
     }, 4000);
     return () => clearTimeout(handle);
-  }, [items, form.phone, form.name, form.email, form.city, form.address, subtotal]);
+  }, [enrichedItems, form.phone, form.name, form.email, form.city, form.address, subtotal]);
 
   /* ── Upsell ── */
   // Real "bought together" data from orders first, then same-category products

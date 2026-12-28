@@ -166,9 +166,10 @@ export default function BundlePage() {
       const itemsList = bundle.map(it => {
         const vs = (it.variantSummary || []).map(v => `${v.group}: ${v.value}`).join(" - ");
         return `• ${it.name} × ${it.qty}${vs ? ` (${vs})` : ""}`;
-      }).join("%0A");
-      const waMsg = `*باندل جديد!*%0Aرقم: ${orderId}%0Aالعميل: ${f.name}%0Aهاتف: ${f.phone}%0A%0Aالمنتجات:%0A${itemsList}%0A%0Aخصم الباندل: ${tier?.pct || 0}%25%0Aالإجمالي: ${fmt(grandTotal)}`;
-      window.open(`https://wa.me/${adminPhone}?text=${waMsg}`, "_blank");
+      }).join("\n");
+      // Encode the whole text: customer name and product titles can contain & # + which would cut the message.
+      const waText = `*باندل جديد!*\nرقم: ${orderId}\nالعميل: ${f.name}\nهاتف: ${f.phone}\n\nالمنتجات:\n${itemsList}\n\nخصم الباندل: ${tier?.pct || 0}%\nالإجمالي: ${fmt(grandTotal)}`;
+      window.open(`https://wa.me/${adminPhone}?text=${encodeURIComponent(waText)}`, "_blank");
 
       toast(`${isAr ? `تم طلب الباندل! ربحت ${earnedPoints} نقطة` : `Bundle ordered! You earned ${earnedPoints} points`}`, "success");
       setBundle([]);

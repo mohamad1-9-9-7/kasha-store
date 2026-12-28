@@ -32,11 +32,12 @@ export default function AbandonedCarts({ settings }) {
   const waFollow = (c) => {
     const phone = String(c.customer?.phone || c.id || "").replace(/\D/g, "");
     if (!phone) return alert("لا يوجد رقم هاتف");
-    const itemsTxt = (c.items || []).map(it => `• ${it.name} × ${it.qty}`).join("%0A");
+    const itemsTxt = (c.items || []).map(it => `• ${it.name} × ${it.qty}`).join("\n");
     const storeName = settings?.storeName || "كشخة";
     const name = c.customer?.name ? `مرحباً ${c.customer.name}،` : "مرحباً،";
-    const msg = `${name}%0A%0Aلاحظنا أنك تركت سلتك معنا في *${storeName}*%0A%0Aالمنتجات:%0A${itemsTxt}%0A%0Aالإجمالي: ${fmt(c.subtotal || 0)}%0A%0Aهل نساعدك في إتمام الطلب؟`;
-    window.open(`https://wa.me/${phone}?text=${msg}`, "_blank");
+    // Encode the whole text: names and product titles can contain & # + which would cut the message.
+    const text = `${name}\n\nلاحظنا أنك تركت سلتك معنا في *${storeName}*\n\nالمنتجات:\n${itemsTxt}\n\nالإجمالي: ${fmt(c.subtotal || 0)}\n\nهل نساعدك في إتمام الطلب؟`;
+    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, "_blank");
   };
 
   const fmtTime = (iso) => {

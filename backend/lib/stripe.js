@@ -51,8 +51,10 @@ function createCheckoutSession({ order, successUrl, cancelUrl }) {
     cancel_url: cancelUrl,
     client_reference_id: order.id,
     customer_email: order.customer?.email || undefined,
-    // Unpaid sessions expire after 30 min → webhook cancels the order and frees stock
-    expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
+    // Unpaid sessions expire → webhook cancels the order and frees stock.
+    // Stripe rejects expires_at under 30 min away. Use 31 min so the request's own
+    // latency can't push it under that floor.
+    expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
     metadata: { orderId: order.id },
     payment_intent_data: { metadata: { orderId: order.id } },
     line_items: {

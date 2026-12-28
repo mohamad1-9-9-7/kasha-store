@@ -115,7 +115,11 @@ router.get("/showcase", async (req, res) => {
         WHERE (data->>'hidden') IS DISTINCT FROM 'true'
           AND (
                (data->>'featured') = 'true'
-            OR (COALESCE((data->>'oldPrice')::numeric, 0) > COALESCE((data->>'price')::numeric, 0))
+            OR (
+              CASE WHEN data->>'oldPrice' ~ '^\\s*[0-9]+(\\.[0-9]+)?\\s*$' THEN (data->>'oldPrice')::numeric ELSE 0 END
+              >
+              CASE WHEN data->>'price' ~ '^\\s*[0-9]+(\\.[0-9]+)?\\s*$' THEN (data->>'price')::numeric ELSE 0 END
+            )
           )
         ORDER BY (data->>'featured') DESC, created_at DESC
         LIMIT $1`,
@@ -253,7 +257,8 @@ router.post("/bulk", requireAdmin, async (req, res) => {
         supplierCategory: rawCategory && targetCategory && rawCategory !== targetCategory ? rawCategory : undefined,
         featured: markFeatured || !!p.featured,
         brand: p.brand ? String(p.brand).trim() : "",
-        stock: Math.max(1, parseInt(p.stock) || 1),
+        // 0 means sold out. A missing value is left undefined: insert defaults it to 1, update keeps the stored stock.
+        stock: Number.isFinite(parseInt(p.stock, 10)) ? Math.max(0, parseInt(p.stock, 10)) : undefined,
         weight: p.weight !== undefined && p.weight !== "" ? Number(p.weight) : undefined,
         packageWeight: p.packageWeight !== undefined && p.packageWeight !== "" ? Number(p.packageWeight) : undefined,
         volumetricWeight: p.volumetricWeight !== undefined && p.volumetricWeight !== "" ? Number(p.volumetricWeight) : undefined,
@@ -305,9 +310,12 @@ router.post("/bulk", requireAdmin, async (req, res) => {
       if (existing.rows.length) {
         const existingId = existing.rows[0].id;
         record.id = existingId; // keep original id on update
-        await client.query("UPDATE products SET data = $1 WHERE id = $2", [record, existingId]);
+        // Merge, not replace: fields this sheet doesn't have (variants, hidden,
+        // paymentLink, ...) must survive a re-import. undefined keys are dropped by JSON.
+        await client.query("UPDATE products SET data = data || $1::jsonb WHERE id = $2", [record, existingId]);
         updated++;
       } else {
+        if (record.stock === undefined) record.stock = 1;
         await client.query("INSERT INTO products (id, data) VALUES ($1, $2)", [record.id, record]);
         inserted++;
       }

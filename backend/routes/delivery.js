@@ -67,6 +67,7 @@ router.get("/slots", async (req, res) => {
          FROM orders
         WHERE data->>'deliveryDate' >= $1
           AND data->>'deliveryDate' <= $2
+          AND COALESCE(data->>'status', 'NEW') <> 'CANCELED'
         GROUP BY d, s`,
       [today, dateKey(horizon)]
     );

@@ -54,7 +54,7 @@ router.get("/", requireAdmin, async (req, res) => {
       `SELECT sa.product_id, COUNT(*)::int AS pending,
               MAX(sa.created_at) AS last_signup,
               COALESCE(p.data->>'name', sa.product_id) AS product_name,
-              (p.data->>'stock')::int AS current_stock
+              CASE WHEN p.data->>'stock' ~ '^\\s*[0-9]+\\s*$' THEN (p.data->>'stock')::int END AS current_stock
          FROM stock_alerts sa
          LEFT JOIN products p ON p.id = sa.product_id
         WHERE sa.notified_at IS NULL
@@ -73,7 +73,9 @@ router.get("/", requireAdmin, async (req, res) => {
 async function notifyRestock(productId) {
   try {
     const { rows: pRows } = await pool.query(
-      "SELECT data->>'name' AS name, data->>'image' AS image, (data->>'price')::numeric AS price FROM products WHERE id = $1",
+      `SELECT data->>'name' AS name, data->>'image' AS image,
+              CASE WHEN data->>'price' ~ '^\\s*[0-9]+(\\.[0-9]+)?\\s*$' THEN (data->>'price')::numeric ELSE 0 END AS price
+         FROM products WHERE id = $1`,
       [productId]
     );
     if (!pRows.length) return;
@@ -85,22 +87,30 @@ async function notifyRestock(productId) {
     );
     if (!subs.length) return;
 
-    const mailReady = await isMailConfigured();
+    // Without a configured mailer nothing can be sent. Leave the alerts pending
+    // so they go out once the email account is set up. Marking them notified here
+    // would drop them silently.
+    if (!(await isMailConfigured())) return;
+
+    // Mark a subscriber notified only after their email went out. A failed send
+    // stays pending and is retried on the next restock.
+    const sentIds = [];
     for (const s of subs) {
-      if (mailReady && s.email) {
-        sendMail({
-          to: s.email,
-          subject: `رجع للمخزون — ${prod.name}`,
-          html: restockEmailHTML(prod, productId),
-          text: `المنتج "${prod.name}" رجع متوفر. تفقّده في المتجر.`,
-        }).catch(e => console.error("restock mail:", e.message));
-      }
+      const r = await sendMail({
+        to: s.email,
+        subject: `رجع للمخزون — ${prod.name}`,
+        html: restockEmailHTML(prod, productId),
+        text: `المنتج "${prod.name}" رجع متوفر. تفقّده في المتجر.`,
+      }).catch((e) => ({ ok: false, error: e.message }));
+      if (r && r.ok) sentIds.push(s.id);
+      else console.error("restock mail:", r?.error || "unknown");
     }
-    // Mark all as notified in one pass
-    await pool.query(
-      "UPDATE stock_alerts SET notified_at = NOW() WHERE id = ANY($1::int[])",
-      [subs.map(s => s.id)]
-    );
+    if (sentIds.length) {
+      await pool.query(
+        "UPDATE stock_alerts SET notified_at = NOW() WHERE id = ANY($1::int[])",
+        [sentIds]
+      );
+    }
   } catch (e) {
     console.error("notifyRestock:", e.message);
   }

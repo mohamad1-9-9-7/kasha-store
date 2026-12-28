@@ -3,6 +3,14 @@ const { pool } = require("../db");
 // Order lifecycle helpers shared by routes/orders.js and routes/payments.js:
 // stock reserve/restore and coupon + loyalty accounting on cancel/reactivate.
 
+// A rule the admin can fix (coupon expired, not enough points). The PUT route
+// returns it as a 409 with this message instead of a generic 500.
+function bizError(msg) {
+  const e = new Error(msg);
+  e.status = 409;
+  return e;
+}
+
 // Helper: find order row by either id column or data->>'id' (handles legacy rows).
 // Pass `lock: true` from inside a transaction (PUT/DELETE) so concurrent
 // cancellations serialize on this row — without the lock, two simultaneous
@@ -130,9 +138,9 @@ async function reapplyAccountingForOrder(client, order) {
     );
     if (cRows.length) {
       const c = cRows[0].data;
-      if (c.active === false) throw new Error("الكوبون لم يعد نشطاً");
-      if (c.expiry && Date.now() > new Date(c.expiry).getTime()) throw new Error("الكوبون منتهي الصلاحية");
-      if (c.maxUses && (Number(c.uses) || 0) >= c.maxUses) throw new Error("الكوبون استُنفد");
+      if (c.active === false) throw bizError("الكوبون لم يعد نشطاً");
+      if (c.expiry && Date.now() > new Date(c.expiry).getTime()) throw bizError("الكوبون منتهي الصلاحية");
+      if (c.maxUses && (Number(c.uses) || 0) >= c.maxUses) throw bizError("الكوبون استُنفد");
       await client.query(
         "UPDATE coupons SET data = $1 WHERE id = $2",
         [{ ...c, uses: (Number(c.uses) || 0) + 1 }, couponCode]
@@ -152,7 +160,7 @@ async function reapplyAccountingForOrder(client, order) {
     if (uRows.length) {
       const u = uRows[0].data;
       const balance = Number(u.points) || 0;
-      if (balance < redeemed) throw new Error("رصيد النقاط لم يعد كافياً لإعادة تفعيل الطلب");
+      if (balance < redeemed) throw bizError("رصيد النقاط لم يعد كافياً لإعادة تفعيل الطلب");
       const newPoints = Math.max(0, balance - redeemed) + earned;
       await client.query(
         "UPDATE users SET data = $1 WHERE id = $2",

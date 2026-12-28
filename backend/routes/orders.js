@@ -240,7 +240,8 @@ router.post("/", createOrderLimiter, async (req, res) => {
     let computedSubtotal = 0;
     for (const it of orderItems) {
       const pid = String(it.id || "");
-      const qty = Number(it.qty) || 1;
+      // Whole units only: a fractional qty would fractionally reduce stock.
+      const qty = Math.floor(Number(it.qty)) || 1;
       if (!pid || qty < 1) continue;
       const { rows } = await client.query(
         "SELECT data FROM products WHERE id = $1 FOR UPDATE",
@@ -463,10 +464,14 @@ router.post("/", createOrderLimiter, async (req, res) => {
         await client.query("ROLLBACK");
         return res.status(400).json({ error: "موعد التوصيل غير متاح" });
       }
-      // Capacity check — inside the transaction so concurrent orders are serialized
+      // Capacity check. The advisory lock makes concurrent orders for the same
+      // slot wait for each other; a plain COUNT under READ COMMITTED does not.
+      // Canceled orders don't take a slot.
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`slot:${deliveryDate}:${deliverySlot}`]);
       const { rows: cRows } = await client.query(
         `SELECT COUNT(*)::int AS n FROM orders
-          WHERE data->>'deliveryDate' = $1 AND data->>'deliverySlot' = $2`,
+          WHERE data->>'deliveryDate' = $1 AND data->>'deliverySlot' = $2
+            AND COALESCE(data->>'status', 'NEW') <> 'CANCELED'`,
         [deliveryDate, deliverySlot]
       );
       const booked = cRows[0]?.n || 0;
@@ -628,6 +633,7 @@ router.put("/:id", requireAdmin, async (req, res) => {
   } catch (e) {
     try { await client.query("ROLLBACK"); } catch {}
     console.error("PUT /orders:", e);
+    if (e.status === 409) return res.status(409).json({ error: e.message });
     res.status(500).json({ error: "خطأ في الخادم" });
   } finally {
     client.release();
