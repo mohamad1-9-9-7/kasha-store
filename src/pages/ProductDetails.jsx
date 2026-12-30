@@ -33,7 +33,6 @@ export default function ProductDetails() {
   const [added, setAdded] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
   const [activeImg, setActiveImg] = useState(0);
-  const [viewers, setViewers] = useState(() => Math.floor(Math.random() * 7) + 2);
   // اختيارات المتغيرات: { [groupId]: optionId }
   const [selectedVars, setSelectedVars] = useState({});
 
@@ -104,12 +103,6 @@ export default function ProductDetails() {
     }
     return () => { document.title = (() => { try { return JSON.parse(localStorage.getItem("kashkha_settings_cache") || "{}").storeName; } catch { return ""; } })() || "كشخة"; };
   }, [id, allProds, single, singleDone, productsLoading]);
-
-  /* تغيير عدد المشاهدين كل 30 ثانية */
-  useEffect(() => {
-    const t = setInterval(() => setViewers(Math.floor(Math.random() * 7) + 2), 30000);
-    return () => clearInterval(t);
-  }, []);
 
   const addToCart = useMemo(() => {
     if (cartCtx?.addToCart) return cartCtx.addToCart;
@@ -317,11 +310,6 @@ export default function ProductDetails() {
                 onMouseDown={e => e.currentTarget.style.transform="scale(.9)"} onMouseUp={e => e.currentTarget.style.transform="scale(1)"}>
                 <IBookmark size={20} filled={wishlisted} />
               </button>
-              {/* 🔥 عدد المشاهدين */}
-              <div style={{ position: "absolute", bottom: 14, insetInlineEnd: 14, background: "var(--glass)", backdropFilter: "blur(8px)", color: "var(--text)", borderRadius: "var(--radius)", padding: "6px 12px", fontSize: 12, fontWeight: 500, display: "flex", alignItems: "center", gap: 6, zIndex: 3 }}>
-                <span style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--ok)", display: "inline-block", animation: "pulse 1.5s infinite" }} />
-                {viewers} {lang === "ar" ? "يشاهدون الآن" : "watching now"}
-              </div>
             </ProductGallery>
           </div>
 
