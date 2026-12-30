@@ -2,6 +2,9 @@
 // No external deps.
 
 export function parseCSV(text) {
+  // Excel and this store's own exports start with a UTF-8 byte-order mark. Without this
+  // the first header becomes "\uFEFFname" and that column is silently lost.
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   const rows = [];
   let cur = [];
   let field = "";

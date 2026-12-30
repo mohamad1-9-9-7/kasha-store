@@ -128,7 +128,14 @@ export default function AdminOrders() {
         return `${it.name} ×${it.qty}${vs ? ` (${vs})` : ""}`;
       }).join(" | "),
     ]);
-    const csv = [header, ...rows].map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    // A cell that starts with = + - @ (or a tab/CR) would run as a formula when opened in Excel.
+    // A leading apostrophe makes it plain text. Customer names and notes are typed by shoppers.
+    const csvCell = (c) => {
+      let s = String(c ?? "");
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+      return `"${s.replace(/"/g, '""')}"`;
+    };
+    const csv = [header, ...rows].map(r => r.map(csvCell).join(",")).join("\n");
     const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a"); a.href = url; a.download = `orders-${Date.now()}.csv`; a.click();

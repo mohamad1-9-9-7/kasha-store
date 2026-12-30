@@ -105,3 +105,21 @@ test("parseZones tolerates junk", () => {
   assert.deepEqual(parseZones('{"a":1}'), []);
   assert.equal(parseZones(JSON.stringify(ZONES)).length, 2);
 });
+
+// A setting of 0 must keep 0. Before, "|| 15" and "|| 200" turned a 0 shipping fee into 15
+// and "never free" (0) into free above 200.
+test("shippingFee 0 is a real zero, not the 15 default", () => {
+  const t = computeTotals({ subtotal: 50, settings: { ...BASE, shippingFee: 0 }, emirate: "dubai" });
+  assert.equal(t.shippingFee, 0);
+});
+
+test("freeShipThreshold 0 means never free, not the 200 default", () => {
+  const t = computeTotals({ subtotal: 500, settings: { ...BASE, freeShipThreshold: 0, shippingFee: 15 }, emirate: "dubai" });
+  assert.equal(t.freeShip, false);
+  assert.equal(t.shippingFee, 15);
+});
+
+test("a blank shipping setting still falls back to the default", () => {
+  const t = computeTotals({ subtotal: 50, settings: { ...BASE, shippingFee: "" }, emirate: "dubai" });
+  assert.equal(t.shippingFee, 15);
+});

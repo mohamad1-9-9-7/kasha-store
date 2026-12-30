@@ -66,7 +66,7 @@ export default function ExitIntentPopup() {
   return (
     <div className="ei-overlay" dir={isAr ? "rtl" : "ltr"} onClick={close}>
       <div className="ei-card" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true">
-        <button className="ei-close" onClick={close} aria-label="Close">•</button>
+        <button className="ei-close" onClick={close} aria-label="Close">×</button>
 
         <div className="ei-emoji"><IGift size={18} /></div>
         <h2 className="ei-title">
@@ -90,7 +90,7 @@ export default function ExitIntentPopup() {
         </div>
 
         <button onClick={close} className="ei-dismiss">
-          {isAr ? "متابعة التسوق ن" : "Continue Shopping ن"}
+          {isAr ? "متابعة التسوق" : "Continue Shopping"}
         </button>
       </div>
 

@@ -112,7 +112,8 @@ export default function CategoryPage() {
   const handleQuickAdd = (e, p) => {
     e.preventDefault();
     e.stopPropagation();
-    const stock = Number(p.stock);
+    // A missing stock value is "unknown", not 0 (Number(null) is 0 and would block the add).
+    const stock = p.stock === "" || p.stock == null ? NaN : Number(p.stock);
     if (Number.isFinite(stock) && stock <= 0) {
       toast?.(lang === "ar" ? "نفد المخزون" : "Out of stock", "error");
       return;

@@ -13,6 +13,8 @@ import { useSettings } from "../hooks/useSettings";
 import InvoiceModal from "../components/InvoiceModal";
 import { IBox, IBag, ICheck } from "../components/ui/icons";
 import { isPlaceholderImg } from "../utils/cloudinary";
+import { computeTotals } from "../utils/pricing";
+import { parseZones } from "../utils/shipping";
 
 /* ── بيانات الإمارات ── */
 const EMIRATES = [
@@ -81,17 +83,18 @@ export default function BundlePage() {
   };
   const removeFromBundle = (id) => setBundle(prev => prev.filter(x => String(x.id) !== String(id)));
 
+  /* ── نموذج الطلب (قبل الحسابات لأن الشحن يعتمد على المدينة) ── */
+  const [form, setForm] = useState({ name: "", phone: "", city: "", address: "", notes: "", payMethod: "cash" });
+
   /* ── حسابات ── */
   const subtotal     = bundle.reduce((s, it) => s + (Number(it.price) || 0) * (it.qty || 1), 0);
   const tier         = bundleDiscount(bundle.length);
   const discountAmt  = tier ? Math.round(subtotal * tier.pct / 100) : 0;
-  const afterDisc    = Math.max(0, subtotal - discountAmt);
-  const vatAmount    = VAT_ENABLED
-    ? (VAT_INCLUDED
-        ? +(afterDisc * VAT_PERCENT / (100 + VAT_PERCENT)).toFixed(2)
-        : +(afterDisc * VAT_PERCENT / 100).toFixed(2))
-    : 0;
-  const grandTotal   = VAT_ENABLED && !VAT_INCLUDED ? afterDisc + vatAmount : afterDisc;
+  const weightKg     = bundle.reduce((s, it) => s + (Number(it.weight) || 0) * (it.qty || 1), 0);
+  // Same math as the server (backend/lib/pricing.js): shipping by zone and city, the free-shipping
+  // threshold, VAT and points. The total shown here is the total the customer is charged.
+  const totals       = computeTotals({ subtotal, bundleDiscount: discountAmt, settings: storeSettings, zones: parseZones(storeSettings.shippingZones), emirate: form.city, weightKg });
+  const { vatAmount, grandTotal, shippingFee } = totals;
 
   /* ── منتجات القسم الحالي ── */
   const filtered = useMemo(() => {
@@ -106,7 +109,6 @@ export default function BundlePage() {
   /* ── One-click checkout ── */
   const user = safeParse("user");
   const [loading, setLoading] = useState(false);
-  const [form, setForm] = useState({ name: "", phone: "", city: "", address: "", notes: "", payMethod: "cash" });
   const bundlePayOptions = [
     ...(storeSettings.cashEnabled !== false ? [{ val: "cash", label: isAr ? "دفع عند الاستلام" : "Cash on Delivery" }] : []),
     ...(storeSettings.bankEnabled !== false ? [{ val: "bank", label: isAr ? "تحويل بنكي" : "Bank Transfer" }] : []),
@@ -130,12 +132,15 @@ export default function BundlePage() {
     const f = oneClick ? { name: user?.name, phone: user?.phone, city: EMIRATES.find(e => e.label === user?.city || e.labelEn === user?.city)?.value || form.city, address: user?.address, payMethod: bundlePayOptions[0]?.val || "cash" } : form;
     if (!f.name || !f.phone || !f.address) return toast(isAr ? "يرجى تعبئة جميع البيانات" : "Please fill in all details", "error");
 
+    // Open the WhatsApp window now, on the click itself. Opened after the request, mobile browsers
+    // block it as a popup and the admin never gets the order message.
+    const waWin = window.open("", "_blank");
     setLoading(true);
     try {
       const orderId  = `BDL-${Date.now()}`;
       const cityObj  = EMIRATES.find(e => e.value === f.city);
       const cityLabel = isAr ? (cityObj?.label || f.city) : (cityObj?.labelEn || f.city);
-      const earnedPoints = POINTS_ENABLED ? Math.floor(grandTotal * POINTS_PER_AED) : 0;
+      const earnedPoints = POINTS_ENABLED ? totals.earned : 0;
 
       // Server recomputes all money fields (subtotal, bundle discount, VAT, total)
       // and credits loyalty points inside the order transaction.
@@ -169,12 +174,14 @@ export default function BundlePage() {
       }).join("\n");
       // Encode the whole text: customer name and product titles can contain & # + which would cut the message.
       const waText = `*باندل جديد!*\nرقم: ${orderId}\nالعميل: ${f.name}\nهاتف: ${f.phone}\n\nالمنتجات:\n${itemsList}\n\nخصم الباندل: ${tier?.pct || 0}%\nالإجمالي: ${fmt(grandTotal)}`;
-      window.open(`https://wa.me/${adminPhone}?text=${encodeURIComponent(waText)}`, "_blank");
+      const waUrl = `https://wa.me/${adminPhone}?text=${encodeURIComponent(waText)}`;
+      if (waWin && !waWin.closed) waWin.location.href = waUrl;
+      else window.open(waUrl, "_blank");
 
       toast(`${isAr ? `تم طلب الباندل! ربحت ${earnedPoints} نقطة` : `Bundle ordered! You earned ${earnedPoints} points`}`, "success");
       setBundle([]);
       setInvoiceOrder(createdOrder || null);
-    } catch (e) { console.error(e); toast(isAr ? "خطأ في الإرسال" : "Error submitting order", "error"); }
+    } catch (e) { console.error(e); waWin?.close?.(); toast(isAr ? "خطأ في الإرسال" : "Error submitting order", "error"); }
     finally { setLoading(false); }
   };
 
@@ -474,7 +481,7 @@ export default function BundlePage() {
                 )}
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10, color: "var(--text-2)", fontSize: 14 }}>
                   <span>{isAr ? "التوصيل" : "Delivery"}</span>
-                  <span style={{ color: "var(--ok)", fontWeight: 600 }}>{isAr ? "مجاني" : "Free"}</span>
+                  <span style={{ color: shippingFee > 0 ? "var(--text)" : "var(--ok)", fontWeight: 600 }}>{shippingFee > 0 ? fmt(shippingFee) : (isAr ? "مجاني" : "Free")}</span>
                 </div>
                 {VAT_ENABLED && vatAmount > 0 && (
                   <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10, color: "var(--text-2)", fontSize: 13 }}>
@@ -500,7 +507,7 @@ export default function BundlePage() {
                   <div style={{ marginTop: 10, background: "var(--pro-bg)", border: "1px solid var(--line)", borderRadius: "var(--radius)", padding: "8px 12px", display: "flex", alignItems: "center", gap: 8 }}>
                     <span style={{ fontSize: 16 }}>⭐</span>
                     <span style={{ fontSize: 12, color: "var(--pro)", fontWeight: 600 }}>
-                      {isAr ? `ستربح ${Math.floor(grandTotal * POINTS_PER_AED)} نقطة!` : `You'll earn ${Math.floor(grandTotal * POINTS_PER_AED)} points!`}
+                      {isAr ? `ستربح ${totals.earned} نقطة!` : `You'll earn ${totals.earned} points!`}
                     </span>
                   </div>
                 )}

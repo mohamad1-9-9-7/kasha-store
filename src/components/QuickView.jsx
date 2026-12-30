@@ -32,12 +32,14 @@ export default function QuickView({ product, onClose }) {
   const price = Number(product.price);
   const old = Number(product.oldPrice);
   const pct = (Number.isFinite(old) && old > price) ? Math.round(100 - (price / old) * 100) : null;
-  const stock = Number(product.stock);
+  // A missing stock value means "unknown", not 0 (Number(null) is 0 and would show Sold out).
+  const stock = product.stock === "" || product.stock == null ? NaN : Number(product.stock);
   const soldOut = Number.isFinite(stock) && stock <= 0;
   const imgs = [product.image, ...(Array.isArray(product.images) ? product.images.filter(x => x && x !== product.image) : [])].filter(Boolean);
   const wished = isWishlisted(product.id);
   const hasVariants = (product.variants || []).length > 0;
-  const allVariantsSelected = !hasVariants || (product.variants || []).every((g, gi) => selectedVariants[g.id ?? `g-${gi}`]);
+  // Same rule as the product page: only groups marked required must be chosen.
+  const allVariantsSelected = !hasVariants || (product.variants || []).every((g, gi) => !g.required || selectedVariants[g.id ?? `g-${gi}`]);
 
   const onAdd = () => {
     if (soldOut) return;

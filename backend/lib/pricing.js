@@ -5,6 +5,10 @@ const { computeShipping } = require("./shipping");
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
+// A setting that is set to 0 keeps 0 (e.g. a 0 shipping fee, or 0 = no free shipping).
+// Only a missing or blank value falls back to the default. "|| default" would turn 0 into the default.
+const orDefault = (v, d) => (v === undefined || v === null || v === "" || !Number.isFinite(Number(v)) ? d : Number(v));
+
 /**
  * @param {object} p
  * @param {number} p.subtotal        sum of price × qty (DB prices)
@@ -45,8 +49,8 @@ function computeTotals({ subtotal, couponDiscount = 0, bundleDiscount = 0, setti
     emirate,
     subtotal: subtotalAfterDiscounts,
     weightKg,
-    fallbackFee: Number(settings.shippingFee) || 15,
-    fallbackFreeOver: Number(settings.freeShipThreshold) || 200,
+    fallbackFee: orDefault(settings.shippingFee, 15),
+    fallbackFreeOver: orDefault(settings.freeShipThreshold, 200),
   });
 
   // ── VAT on goods after discounts (not on shipping) ──
@@ -83,4 +87,4 @@ function computeTotals({ subtotal, couponDiscount = 0, bundleDiscount = 0, setti
   };
 }
 
-module.exports = { computeTotals, round2 };
+module.exports = { computeTotals, round2, orDefault };

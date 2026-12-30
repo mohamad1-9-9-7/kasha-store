@@ -96,7 +96,7 @@ export default function ProductsTab({ products, categories, refreshProducts }) {
     if (prodFilterCat) arr = arr.filter(p => p.category === prodFilterCat);
     if (prodFilterStock !== "all") {
       arr = arr.filter(p => {
-        const s = Number(p.stock);
+        const s = p.stock == null || p.stock === "" ? NaN : Number(p.stock); // missing = unknown, not 0
         if (!Number.isFinite(s)) return prodFilterStock === "in";
         if (prodFilterStock === "out") return s <= 0;
         if (prodFilterStock === "low") return s > 0 && s <= (p.lowStockThreshold || 5);

@@ -11,6 +11,7 @@
 const router = require("express").Router();
 const { pool } = require("../db");
 const { siteUrl, xmlEscape } = require("./seo");
+const { orDefault } = require("../lib/pricing");
 
 const htmlEscape = (s) => String(s ?? "").replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&#39;" }[c]));
 // JSON inside <script> must not be able to close the tag
@@ -43,8 +44,8 @@ function productJsonLd(p, id, { base, settings, rating }) {
   const url = `${base}/product/${encodeURIComponent(id)}`;
   const images = [p.image, ...(Array.isArray(p.images) ? p.images : [])].filter(Boolean).map((u) => absImage(u, base));
   const inStock = Number(p.stock) > 0;
-  const freeOver = Number(settings.freeShipThreshold) || 200;
-  const shipFee = Number(settings.shippingFee) || 15;
+  const freeOver = orDefault(settings.freeShipThreshold, 200);
+  const shipFee = orDefault(settings.shippingFee, 15);
   const price = Number(p.price) || 0;
 
   const ld = {
@@ -148,7 +149,7 @@ router.get("/seo/product/:id", async (req, res) => {
 <h1>${htmlEscape(p.name || p.nameEn)}</h1>
 ${p.nameEn && p.nameEn !== p.name ? `<h2>${htmlEscape(p.nameEn)}</h2>` : ""}
 <img src="${htmlEscape(img)}" alt="${htmlEscape(p.name || p.nameEn)}" width="600" height="600">
-<p><strong>${(Number(p.price) || 0).toFixed(2)} AED</strong>${Number(p.compareAt) > Number(p.price) ? ` <del>${Number(p.compareAt).toFixed(2)} AED</del>` : ""}</p>
+<p><strong>${(Number(p.price) || 0).toFixed(2)} AED</strong>${Number(p.oldPrice ?? p.compareAt) > Number(p.price) ? ` <del>${Number(p.oldPrice ?? p.compareAt).toFixed(2)} AED</del>` : ""}</p>
 <p>${Number(p.stock) > 0 ? "متوفر / In stock" : "غير متوفر / Out of stock"}</p>
 ${p.description ? `<p>${htmlEscape(p.description)}</p>` : ""}
 ${p.descriptionEn ? `<p lang="en" dir="ltr">${htmlEscape(p.descriptionEn)}</p>` : ""}
@@ -169,10 +170,11 @@ const FEED_CACHE_MS = 60 * 60 * 1000;
 function feedItem(p, id, { base, settings }) {
   const url = `${base}/product/${encodeURIComponent(id)}`;
   const price = Number(p.price) || 0;
-  const compareAt = Number(p.compareAt) || 0;
+  // Products store the old price as oldPrice (compareAt is an older name, kept as a fallback).
+  const compareAt = Number(p.oldPrice ?? p.compareAt) || 0;
   const extra = (Array.isArray(p.images) ? p.images : []).filter((u) => u && u !== p.image).slice(0, 10);
-  const freeOver = Number(settings.freeShipThreshold) || 200;
-  const shipFee = Number(settings.shippingFee) || 15;
+  const freeOver = orDefault(settings.freeShipThreshold, 200);
+  const shipFee = orDefault(settings.shippingFee, 15);
   const tag = (k, v) => (v === undefined || v === null || v === "" ? "" : `      <g:${k}>${xmlEscape(v)}</g:${k}>\n`);
   return (
     "    <item>\n" +

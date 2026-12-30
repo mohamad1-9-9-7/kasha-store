@@ -148,8 +148,14 @@ export default function AuthPage({ mode: initialMode = "login" }) {
       });
       setToken(token);
       localStorage.setItem("user", JSON.stringify(user));
-      localStorage.removeItem("isAdmin");
-      navigate(nextPath, { replace: true });
+      // Same admin rule as the password login above: an admin keeps the admin flag and lands on the dashboard.
+      if (user?.isAdmin === true) {
+        localStorage.setItem("isAdmin", "true");
+        navigate(nextPath !== "/home" ? nextPath : "/admin-dashboard", { replace: true });
+      } else {
+        localStorage.removeItem("isAdmin");
+        navigate(nextPath, { replace: true });
+      }
     } catch (err) { setError(err.message); }
     finally { setLoading(false); }
   };

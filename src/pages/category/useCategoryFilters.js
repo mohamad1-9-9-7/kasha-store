@@ -50,7 +50,7 @@ export function useCategoryFilters({ products, productStars, ratingsSummary, sea
       if (price < minP) minP = price;
       if (price > maxP) maxP = price;
 
-      const stock = Number(p.stock);
+      const stock = p.stock == null || p.stock === "" ? NaN : Number(p.stock); // missing = unknown, not 0
       if (Number.isFinite(stock) && stock <= 0) outStockN++; else inStockN++;
 
       if (Number(p.oldPrice) > price) onSaleN++;

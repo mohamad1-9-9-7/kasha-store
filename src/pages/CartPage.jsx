@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { CartContext } from "../context/CartContext";
+import { CartContext, lineKey } from "../context/CartContext";
 import { apiFetch } from "../api";
 import { C, shadow, inputBase, focusIn, focusOut, safeParse, fmt, fmtPrice, prodName } from "../Theme";
 import MiniNav from "../components/MiniNav";
@@ -151,9 +151,10 @@ export default function CartPage() {
 
   /* ── حسابات ── */
   const set      = k => e => setForm(f => ({ ...f, [k]: e.target.value }));
-  const inc      = id => setItems(arr => arr.map(it => String(it.id) === String(id) ? { ...it, qty: (it.qty || 1) + 1 } : it));
-  const dec      = id => setItems(arr => arr.map(it => String(it.id) === String(id) ? { ...it, qty: Math.max(1, (it.qty || 1) - 1) } : it));
-  const remove   = id => setItems(arr => arr.filter(it => String(it.id) !== String(id)));
+  // Lines are found by lineKey (product + chosen options), not by product id alone.
+  const inc      = key => setItems(arr => arr.map(it => lineKey(it) === key ? { ...it, qty: (it.qty || 1) + 1 } : it));
+  const dec      = key => setItems(arr => arr.map(it => lineKey(it) === key ? { ...it, qty: Math.max(1, (it.qty || 1) - 1) } : it));
+  const remove   = key => setItems(arr => arr.filter(it => lineKey(it) !== key));
   // Share this cart as a link. The server keeps only a hash of the link.
   const shareCart = async () => {
     if (!localStorage.getItem("token")) {
@@ -190,7 +191,7 @@ export default function CartPage() {
   /* ── Save for Later ── */
   const saveForLater = (it) => {
     wishlistToggle(it);
-    remove(it.id);
+    remove(lineKey(it));
     const nm = prodName(it);
     toast(isAr ? `${nm} محفوظ للمفضلة` : `${nm} saved to wishlist`, "success");
   };
@@ -389,11 +390,14 @@ export default function CartPage() {
       } catch {}
 
       // 🚚 شاشة الشاحنة أول شي — بعدين الفاتورة والرسالة
+      // The server is the source of truth for points: it awards them on goods only (not shipping),
+      // so the message uses its number when it sent one.
+      const shownEarned = createdOrder?.loyaltyPoints ? (Number(createdOrder.loyaltyPoints.earned) || 0) : earned;
       setTruckData({
         orderId,
         count: items.length,
         pendingInvoice: createdOrder || null,
-        earnedMsg: user && earned > 0 ? (isAr ? `ربحت ${earned} نقطة من هالطلب` : `You earned ${earned} points`) : "",
+        earnedMsg: user && shownEarned > 0 ? (isAr ? `ربحت ${shownEarned} نقطة من هالطلب` : `You earned ${shownEarned} points`) : "",
       });
     } catch (e) {
       console.error(e);
@@ -615,15 +619,15 @@ export default function CartPage() {
                     <div style={{ color: "var(--text)", fontWeight: 600, fontSize: 14, marginBottom: 10 }}>{fmt(it.price)}</div>
                     {/* أزرار الكمية */}
                     <div style={{ display: "flex", alignItems: "center", border: "1.5px solid var(--line)", borderRadius: "var(--radius)", overflow: "hidden", width: "fit-content" }}>
-                      <button onClick={() => dec(it.id)} style={{ width: 34, height: 34, background: "var(--bg)", border: "none", cursor: "pointer", fontSize: 16, color: "var(--text-2)", fontWeight: 600 }} onMouseOver={e => e.currentTarget.style.background = "var(--tint)"} onMouseOut={e => e.currentTarget.style.background = "var(--bg)"}>−</button>
+                      <button onClick={() => dec(lineKey(it))} style={{ width: 34, height: 34, background: "var(--bg)", border: "none", cursor: "pointer", fontSize: 16, color: "var(--text-2)", fontWeight: 600 }} onMouseOver={e => e.currentTarget.style.background = "var(--tint)"} onMouseOut={e => e.currentTarget.style.background = "var(--bg)"}>−</button>
                       <span style={{ width: 38, textAlign: "center", fontWeight: 600, fontSize: 15, color: "var(--text)" }}>{it.qty || 1}</span>
-                      <button onClick={() => inc(it.id)} style={{ width: 34, height: 34, background: "var(--bg)", border: "none", cursor: "pointer", fontSize: 16, color: "var(--text-2)", fontWeight: 600 }} onMouseOver={e => e.currentTarget.style.background = "var(--tint)"} onMouseOut={e => e.currentTarget.style.background = "var(--bg)"}>+</button>
+                      <button onClick={() => inc(lineKey(it))} style={{ width: 34, height: 34, background: "var(--bg)", border: "none", cursor: "pointer", fontSize: 16, color: "var(--text-2)", fontWeight: 600 }} onMouseOver={e => e.currentTarget.style.background = "var(--tint)"} onMouseOut={e => e.currentTarget.style.background = "var(--bg)"}>+</button>
                     </div>
                   </div>
 
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 10 }}>
                     <span style={{ fontWeight: 600, fontSize: 16, color: "var(--text)" }}>{fmt((Number(it.price) || 0) * (Number(it.qty) || 1))}</span>
-                    <button onClick={() => remove(it.id)} className="cart-link">
+                    <button onClick={() => remove(lineKey(it))} className="cart-link">
                       {t("delete")}
                     </button>
                     {/* Save for Later */}
@@ -664,7 +668,8 @@ export default function CartPage() {
                           <button
                             onClick={() => {
                               const cart = safeParse("cart", []);
-                              const idx  = cart.findIndex(x => String(x.id) === String(p.id));
+                              const key  = lineKey({ id: p.id }); // a plain line, no options
+                              const idx  = cart.findIndex(x => lineKey(x) === key);
                               if (idx >= 0) cart[idx].qty = (cart[idx].qty || 1) + 1;
                               // ✅ حقول خفيفة فقط (بدون كل الصور)
                               else cart.push({ id: p.id, name: p.name, nameEn: p.nameEn, price: Number(p.price) || 0, image: p.image || p.images?.[0] || "", category: p.category || "", qty: 1 });

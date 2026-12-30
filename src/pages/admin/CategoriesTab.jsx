@@ -85,7 +85,12 @@ export default function CategoriesTab({ categories, refreshCategories }) {
                   <div style={{ fontWeight: 700, color: "var(--text)", marginBottom: 8 }}>{cat.name}</div>
                   <div style={{ display: "flex", gap: 6 }}>
                     <button className="icon-btn" onClick={() => { setCatEdit(cat.id); setCatForm({ name: cat.name || "", nameEn: cat.nameEn || "", image: cat.image || "" }); }} style={{ background: "var(--tint)", color: "var(--text)", borderRadius: "var(--radius)", padding: "5px 10px", fontSize: 12, fontWeight: 700, fontFamily: "var(--font-body)" }}>تعديل</button>
-                    <button className="icon-btn" onClick={() => { if (window.confirm(`حذف "${cat.name}"؟`)) deleteCategory(cat.id); }} style={{ background: "var(--bad-bg)", color: "var(--bad)", borderRadius: "var(--radius)", padding: "5px 10px", fontSize: 12, fontWeight: 700, fontFamily: "var(--font-body)" }}>حذف</button>
+                    <button className="icon-btn" onClick={async () => {
+                      if (!window.confirm(`حذف "${cat.name}"؟`)) return;
+                      // Wait for the server, then reload the list. A failed delete (for example, a category that still has products) is shown.
+                      try { await deleteCategory(cat.id); await refreshCategories(); }
+                      catch (e) { alert("فشل الحذف: " + (e.message || "")); }
+                    }} style={{ background: "var(--bad-bg)", color: "var(--bad)", borderRadius: "var(--radius)", padding: "5px 10px", fontSize: 12, fontWeight: 700, fontFamily: "var(--font-body)" }}>حذف</button>
                   </div>
                 </div>
               </div>

@@ -142,7 +142,8 @@ function App() {
       <MobileBottomNav />
       <ChromeStyles />
       <AdminMobileNav />
-      <ExitIntentPopup />
+      {/* Storefront marketing only: the admin never sees the discount popup. */}
+      {!isAdminPath && <ExitIntentPopup />}
     </>
   );
 }

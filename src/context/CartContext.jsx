@@ -2,6 +2,11 @@ import React, { createContext, useEffect, useState } from "react";
 
 export const CartContext = createContext();
 
+// One cart line per product AND per option choice: a size M and a size L of the same
+// product are two lines, each with its own price. Every cart update finds a line by this key.
+export const lineKey = (it) =>
+  `${String(it?.id)}|${(it?.variantSummary || []).map((v) => `${v.group}=${v.value}`).join(";")}`;
+
 const safeParse = (k, fb = null) => {
   try { const raw = localStorage.getItem(k); return raw ? JSON.parse(raw) : fb; }
   catch { return fb; }
@@ -33,10 +38,11 @@ export const CartProvider = ({ children }) => {
 
   const addToCart = (product, qty) => {
     setCart(prev => {
-      const existing = prev.find((item) => String(item.id) === String(product.id));
+      const key = lineKey(product);
+      const existing = prev.find((item) => lineKey(item) === key);
       if (existing) {
         return prev.map((item) =>
-          String(item.id) === String(product.id)
+          lineKey(item) === key
             ? { ...item, qty: (Number(item.qty) || 0) + (Number(qty) || 1) }
             : item
         );
@@ -45,8 +51,9 @@ export const CartProvider = ({ children }) => {
     });
   };
 
-  const removeFromCart = (id) => {
-    setCart(prev => prev.filter((item) => String(item.id) !== String(id)));
+  // Takes a line key (see lineKey), so removing one option choice leaves the others.
+  const removeFromCart = (key) => {
+    setCart(prev => prev.filter((item) => lineKey(item) !== key));
   };
 
   const clearCart = () => {

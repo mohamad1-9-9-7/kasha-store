@@ -42,15 +42,17 @@ router.get("/", async (req, res) => {
     const page  = Math.max(1, parseInt(req.query.page) || 1);
     const offset = (page - 1) * limit;
 
+    // Hidden products are for the admin only. The storefront never gets them.
+    const visibleOnly = admin ? "" : "WHERE (data->>'hidden') IS DISTINCT FROM 'true'";
     const { rows } = await pool.query(
-      "SELECT data FROM products ORDER BY created_at LIMIT $1 OFFSET $2",
+      `SELECT data FROM products ${visibleOnly} ORDER BY created_at LIMIT $1 OFFSET $2`,
       [limit, offset]
     );
     const items = rows.map((r) => admin ? r.data : stripPrivate(r.data));
 
     if (!paginated) return res.json(items);
 
-    const { rows: cRows } = await pool.query("SELECT COUNT(*)::int AS c FROM products");
+    const { rows: cRows } = await pool.query(`SELECT COUNT(*)::int AS c FROM products ${visibleOnly}`);
     const total = cRows[0]?.c || 0;
     res.json({
       items,
@@ -158,7 +160,10 @@ router.get("/:id", async (req, res) => {
   try {
     const { rows } = await pool.query("SELECT data FROM products WHERE id = $1", [req.params.id]);
     if (!rows.length) return res.status(404).json({ error: "المنتج غير موجود" });
-    res.json(isAdminRequest(req) ? rows[0].data : stripPrivate(rows[0].data));
+    const admin = isAdminRequest(req);
+    // A hidden product looks like a missing one to the storefront.
+    if (!admin && rows[0].data?.hidden) return res.status(404).json({ error: "المنتج غير موجود" });
+    res.json(admin ? rows[0].data : stripPrivate(rows[0].data));
   } catch (e) {
     console.error("GET /products/:id:", e);
     res.status(500).json({ error: "خطأ في الخادم" });
@@ -225,6 +230,7 @@ router.post("/bulk", requireAdmin, async (req, res) => {
 
     // Build records first (no DB work yet, so translation can run freely)
     const records = [];
+    const ownSku = new Map(); // record -> true when the row carried its own SKU
     const errors = [];
     let skipped = 0;
 
@@ -283,6 +289,7 @@ router.post("/bulk", requireAdmin, async (req, res) => {
         createdAt: new Date().toISOString(),
       };
       records.push(record);
+      ownSku.set(record, !!(p.sku && String(p.sku).trim()));
     }
 
     // Auto-translate empty Arabic fields when requested (default on)
@@ -301,20 +308,30 @@ router.post("/bulk", requireAdmin, async (req, res) => {
 
     if (targetCategory) await ensureCategory(client, targetCategory);
 
+    // A value that carries nothing (blank text, empty list, missing number) must not
+    // overwrite what is stored: a re-import sheet without photos must not wipe them.
+    const isBlank = (v) => v === undefined || v === null || v === "" ||
+      (Array.isArray(v) && v.length === 0) || (typeof v === "number" && !Number.isFinite(v));
+
     for (const record of records) {
-      // Match existing products by SKU first, then fall back to id
-      const existing = await client.query(
-        "SELECT id FROM products WHERE id = $1 OR data->>'sku' = $2 LIMIT 1",
-        [record.id, record.sku]
-      );
+      // A row with its own SKU matches only by SKU, so a supplier's product number can
+      // never overwrite a different product. A row without a SKU is matched by id.
+      const existing = ownSku.get(record)
+        ? await client.query("SELECT id FROM products WHERE data->>'sku' = $1 LIMIT 1", [record.sku])
+        : await client.query("SELECT id FROM products WHERE id = $1 LIMIT 1", [record.id]);
       if (existing.rows.length) {
         const existingId = existing.rows[0].id;
         record.id = existingId; // keep original id on update
         // Merge, not replace: fields this sheet doesn't have (variants, hidden,
-        // paymentLink, ...) must survive a re-import. undefined keys are dropped by JSON.
-        await client.query("UPDATE products SET data = data || $1::jsonb WHERE id = $2", [record, existingId]);
+        // paymentLink, ...) survive, and blank sheet values keep the stored value.
+        const fields = Object.fromEntries(Object.entries(record).filter(([, v]) => !isBlank(v)));
+        await client.query("UPDATE products SET data = data || $1::jsonb WHERE id = $2", [fields, existingId]);
         updated++;
       } else {
+        // The id may already belong to another product (for example a supplier's product
+        // number). Never let the insert collide with it: take a fresh id instead.
+        const taken = await client.query("SELECT 1 FROM products WHERE id = $1", [record.id]);
+        if (taken.rows.length) record.id = "KSH-" + uuidv4().slice(0, 8).toUpperCase();
         if (record.stock === undefined) record.stock = 1;
         await client.query("INSERT INTO products (id, data) VALUES ($1, $2)", [record.id, record]);
         inserted++;

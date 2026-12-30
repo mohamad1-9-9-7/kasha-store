@@ -54,7 +54,9 @@ export default function MyOrders() {
     (o.items || []).forEach((it, idx) => {
       if (only && !only.includes(idx)) return;
       const p = products.find((x) => String(x.id) === String(it.id));
-      if (!p || p.hidden || Number(p.stock) <= 0) { skipped++; return; }
+      // A missing stock value means "unknown": not sold out, and no cap on the quantity.
+      const hasStock = p && p.stock !== "" && p.stock != null && Number.isFinite(Number(p.stock));
+      if (!p || p.hidden || (hasStock && Number(p.stock) <= 0)) { skipped++; return; }
       const summary = Array.isArray(it.variantSummary) ? it.variantSummary : [];
       // Re-price the chosen options from the product's current variants
       const adj = (p.variants || []).reduce((sum, grp) => {
@@ -68,7 +70,7 @@ export default function MyOrders() {
         image: p.image || p.images?.[0] || "",
         category: p.category || "",
         variantSummary: summary,
-      }, Math.min(Number(it.qty) || 1, Number(p.stock) || 1));
+      }, hasStock ? Math.min(Number(it.qty) || 1, Number(p.stock)) : (Number(it.qty) || 1));
       added++;
     });
     if (!added) { toast?.(lang === "ar" ? "المنتجات غير متوفرة حالياً" : "These items aren't available right now", "warning"); return; }

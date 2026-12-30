@@ -5,6 +5,9 @@ import { computeShipping } from "./shipping.js";
 
 export const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
+// Same rule as backend/lib/pricing.js: 0 stays 0, only a missing or blank value takes the default.
+export const orDefault = (v, d) => (v === undefined || v === null || v === "" || !Number.isFinite(Number(v)) ? d : Number(v));
+
 /**
  * @param {object} p
  * @param {number} p.subtotal        sum of price × qty (DB prices)
@@ -45,8 +48,8 @@ export function computeTotals({ subtotal, couponDiscount = 0, bundleDiscount = 0
     emirate,
     subtotal: subtotalAfterDiscounts,
     weightKg,
-    fallbackFee: Number(settings.shippingFee) || 15,
-    fallbackFreeOver: Number(settings.freeShipThreshold) || 200,
+    fallbackFee: orDefault(settings.shippingFee, 15),
+    fallbackFreeOver: orDefault(settings.freeShipThreshold, 200),
   });
 
   // ── VAT on goods after discounts (not on shipping) ──

@@ -133,9 +133,11 @@ export const safeParse = (k, fb = null) => {
   catch { return fb; }
 };
 
+// Language fallback is "en", the same default as LanguageContext. A mismatch here showed
+// Arabic names and "درهم" on the first paint for a first-time visitor.
 export const fmt = (n) => {
   if (!Number.isFinite(+n)) return "—";
-  const lang = localStorage.getItem("lang") || "ar";
+  const lang = localStorage.getItem("lang") || "en";
   return lang === "ar" ? `${(+n).toFixed(2)} درهم` : `${(+n).toFixed(2)} AED`;
 };
 
@@ -174,7 +176,7 @@ export const slugify = (s) => {
 // اسم القسم حسب اللغة
 export const catName = (cat) => {
   if (!cat) return "";
-  const lang = localStorage.getItem("lang") || "ar";
+  const lang = localStorage.getItem("lang") || "en";
   if (lang === "en" && cat.nameEn) return cat.nameEn;
   return cat.name || "";
 };
@@ -182,7 +184,7 @@ export const catName = (cat) => {
 // اسم المنتج حسب اللغة
 export const prodName = (p) => {
   if (!p) return "";
-  const lang = localStorage.getItem("lang") || "ar";
+  const lang = localStorage.getItem("lang") || "en";
   if (lang === "en" && p.nameEn) return p.nameEn;
   return p.name || "";
 };
@@ -190,7 +192,7 @@ export const prodName = (p) => {
 // وصف المنتج حسب اللغة
 export const prodDesc = (p) => {
   if (!p) return "";
-  const lang = localStorage.getItem("lang") || "ar";
+  const lang = localStorage.getItem("lang") || "en";
   if (lang === "en" && p.descriptionEn) return p.descriptionEn;
   return p.description || "";
 };

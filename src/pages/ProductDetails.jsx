@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
-import { CartContext } from "../context/CartContext";
+import { CartContext, lineKey } from "../context/CartContext";
 import { useWishlist } from "../context/WishlistContext";
 import { useLang } from "../context/LanguageContext";
 import { T } from "../i18n";
@@ -20,6 +20,7 @@ import ProductGallery from "../components/ProductGallery";
 import StockAlertBox from "../components/StockAlertBox";
 import { addRecentlyViewed } from "../utils/recentlyViewed";
 import { isValidPaymentLink } from "../utils/paymentLink";
+import { useSettings } from "../hooks/useSettings";
 
 export default function ProductDetails() {
   const { id } = useParams();
@@ -44,6 +45,8 @@ export default function ProductDetails() {
   const dir = lang === "ar" ? "rtl" : "ltr";
   const user = useMemo(() => safeParse("user", null), []);
   const { products: allProds, loading: productsLoading } = useProducts();
+  const { settings: storeSettings } = useSettings();
+  const freeShip = Number(storeSettings.freeShipThreshold) || 200;
 
   // نجيب المنتج لحاله فوراً، بدل ما نستنى كل المنتجات (القائمة الكاملة بتلزم بس للمقترحات)
   const [single, setSingle] = useState(null);
@@ -111,9 +114,9 @@ export default function ProductDetails() {
     if (cartCtx?.addToCart) return cartCtx.addToCart;
     return (prod, q) => {
       const cart = safeParse("cart", []);
-      const idx = cart.findIndex((it) => String(it.id) === String(prod.id));
+      const idx = cart.findIndex((it) => lineKey(it) === lineKey(prod));
       if (idx >= 0) cart[idx].qty = (cart[idx].qty || 0) + q;
-      else cart.push({ id: prod.id, name: prod.name, price: prod.price, qty: q, image: prod.image, category: prod.category });
+      else cart.push({ id: prod.id, name: prod.name, price: prod.price, qty: q, image: prod.image, category: prod.category, variantSummary: prod.variantSummary || [] });
       localStorage.setItem("cart", JSON.stringify(cart));
     };
   }, [cartCtx]);
@@ -520,7 +523,7 @@ export default function ProductDetails() {
 
             {/* وعود الخدمة */}
             <div className="pd-perks">
-              <div><ITruck size={20} sw={1.4} /><span><b>{lang === "ar" ? "توصيل خلال 24 ساعة" : "24h delivery"}</b> · {lang === "ar" ? "شحن مجاني فوق 200 درهم" : "free over AED 200"}</span></div>
+              <div><ITruck size={20} sw={1.4} /><span><b>{lang === "ar" ? "توصيل خلال 24 ساعة" : "24h delivery"}</b> · {lang === "ar" ? `شحن مجاني فوق ${freeShip} درهم` : `free over AED ${freeShip}`}</span></div>
               {product.returns !== "Non-Returnable" && <div><IReturn size={20} sw={1.4} /><span><b>{lang === "ar" ? "إرجاع سهل" : "Easy returns"}</b> · {lang === "ar" ? "خلال 7 أيام" : "within 7 days"}</span></div>}
               <div><IShield size={20} sw={1.4} /><span><b>{lang === "ar" ? "دفع آمن" : "Secure checkout"}</b> · {lang === "ar" ? "بطاقة أو كاش عند الاستلام" : "card or cash on delivery"}</span></div>
             </div>

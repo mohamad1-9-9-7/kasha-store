@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { parseZones, cartWeight } from "../utils/shipping";
-import { computeTotals, round2 } from "../utils/pricing";
+import { computeTotals, round2, orDefault } from "../utils/pricing";
 
 /* Unit price of a cart line at today's prices: product price plus the chosen options'
    extra price. Same rule as backend/lib/variantPrice.js (the server's version). */
@@ -39,9 +39,9 @@ export function previewCouponDiscount(coupon, subtotalRaw) {
  */
 export function useCheckout({ items, allProducts, storeSettings, emirate, couponDiscount = 0, redeemPoints = false, userPoints = 0 }) {
   /* ── إعدادات من لوحة التحكم ── */
-  const FREE_SHIP_THRESHOLD = Number(storeSettings.freeShipThreshold) || 200;
+  const FREE_SHIP_THRESHOLD = orDefault(storeSettings.freeShipThreshold, 200);
   const MIN_ORDER_AMOUNT    = Number(storeSettings.minOrderAmount) || 0;
-  const SHIPPING_FEE        = Number(storeSettings.shippingFee) || 15;
+  const SHIPPING_FEE        = orDefault(storeSettings.shippingFee, 15);
   const POINTS_ENABLED      = storeSettings.pointsEnabled !== false;
   const POINTS_PER_AED      = Number(storeSettings.pointsPerAED) || 1;
   const POINTS_REDEEM_RATE  = Number(storeSettings.pointsRedeemRate) || 100;
