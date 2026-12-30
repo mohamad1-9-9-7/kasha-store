@@ -35,32 +35,6 @@ const S = {
   lbl:  { display: "block", marginBottom: 6, fontWeight: 600, fontSize: 14, color: "var(--text-2)" },
 };
 
-/* ════════════════════════════════════ COMPONENT ════════════════════════════════════ */
-/* رسالة الواتساب للدفع الأونلاين: المنتجات + أسعارها + المجموع، بأرقام السيرفر الرسمية */
-function buildOnlineOrderMessage(order, { isAr, name }) {
-  const tt = order?.totals || {};
-  const money = (v) => fmt(Number(v) || 0);
-  const itemLines = (order?.items || []).map((it) => {
-    const opts = (it.variantSummary || []).map((v) => v.value).filter(Boolean).join("، ");
-    const label = `${it.name || ""}${opts ? ` (${opts})` : ""}`;
-    return `• ${label} × ${it.qty} — ${money((Number(it.price) || 0) * (Number(it.qty) || 1))}`;
-  });
-  const discount = (Number(tt.couponDiscount) || 0) + (Number(tt.bundleDiscount) || 0) + (Number(tt.pointsDiscount) || 0);
-  const head = [
-    isAr ? "مرحبا، بدي أدفع أونلاين للطلب:" : "Hi, I'd like to pay online for my order:",
-    `${isAr ? "رقم الطلب" : "Order"}: ${order?.id || ""}`,
-    name ? `${isAr ? "الاسم" : "Name"}: ${name}` : null,
-  ];
-  const totals = [
-    `${isAr ? "المجموع الفرعي" : "Subtotal"}: ${money(tt.subtotal)}`,
-    discount > 0 ? `${isAr ? "الخصم" : "Discount"}: -${money(discount)}` : null,
-    `${isAr ? "التوصيل" : "Delivery"}: ${Number(tt.shippingFee) > 0 ? money(tt.shippingFee) : (isAr ? "مجاني" : "Free")}`,
-    Number(tt.vatAmount) > 0 ? `${isAr ? "الضريبة" : "VAT"}: ${money(tt.vatAmount)}` : null,
-    `${isAr ? "إجمالي الفاتورة" : "Invoice total"}: ${money(tt.grandTotal)}`,
-  ];
-  return [...head.filter(Boolean), "", ...itemLines, "", ...totals.filter(Boolean)].join("\n");
-}
-
 export default function CartPage() {
   const navigate  = useNavigate();
   const toast     = useToast();
@@ -363,16 +337,19 @@ export default function CartPage() {
       localStorage.removeItem("kx_shared_token");
       setSharedToken("");
 
-      // 💳 دفع أونلاين: الطلب انحفظ (بانتظار الدفع)، ونفتح واتساب المتجر برسالة فيها
-      // المنتجات والأسعار والمجموع. المتجر يرسل رابط الدفع للزبون من الواتساب.
+      // 💳 دفع أونلاين: الطلب انحفظ بحالة "بانتظار الدفع". نطلب من السيرفر صفحة الدفع،
+      // والمبلغ يحسبه السيرفر (المنتجات + التوصيل + الضريبة - الخصم)، ما ياخذ أي رقم من المتصفح.
+      // السلة تبقى لحد ما يتأكد الدفع (صفحة النجاح تفرغها).
       if (isCard) {
-        const waNum = String(storeSettings.whatsapp || "").replace(/\D/g, "");
-        clearCart();
-        if (waNum) {
-          const msg = buildOnlineOrderMessage(createdOrder, { isAr, name: form.name });
-          window.location.href = `https://wa.me/${waNum}?text=${encodeURIComponent(msg)}`;
-        } else {
-          toast(isAr ? "رقم واتساب المتجر غير مضبوط، تواصل مع الإدارة" : "Store WhatsApp is not set", "error");
+        const token = createdOrder?.payment?.token || "";
+        try {
+          const pay = await apiFetch("/api/payments/checkout", { method: "POST", body: { orderId, token } });
+          if (!pay?.url) throw new Error("no checkout url");
+          window.location.href = pay.url;
+        } catch (e) {
+          // Could not open the payment page: cancel this order so its stock is freed.
+          apiFetch("/api/payments/cancel", { method: "POST", body: { orderId, token } }).catch(() => {});
+          toast(isAr ? "تعذّر فتح صفحة الدفع، حاول مرة ثانية" : "Could not open the payment page, please try again", "error");
         }
         return;
       }
