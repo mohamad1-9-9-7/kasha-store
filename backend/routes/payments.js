@@ -2,7 +2,7 @@ const express = require("express");
 const router = express.Router();
 const { pool } = require("../db");
 const mamo = require("../lib/mamo");
-const { findOrderRow, cancelOrderInTx } = require("../lib/orderLifecycle");
+const { findOrderRow, cancelOrderInTx, applyLoyaltyForOrder } = require("../lib/orderLifecycle");
 const { sendOrderNotifications } = require("../lib/orderNotify");
 
 // Card payments through Mamo (hosted payment link per order).
@@ -165,6 +165,8 @@ async function settleMamoPayment(paymentId) {
       ...order,
       payment: { ...order.payment, status, paymentRef: paymentId, paidAt: new Date().toISOString(), amountPaid: round2(payment.amount) },
     };
+    // Points are taken only for an order that stays live. A canceled order never had them taken.
+    if (status === "PAID") paidOrder = await applyLoyaltyForOrder(client, paidOrder);
     await client.query("UPDATE orders SET data = $1 WHERE id = $2", [paidOrder, row.id]);
     await client.query("COMMIT");
   } catch (e) {

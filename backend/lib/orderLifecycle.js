@@ -98,11 +98,12 @@ async function reverseAccountingForOrder(client, order) {
     }
   }
 
-  // Loyalty points — only reverse for registered users (guests have no account)
+  // Loyalty points — only reverse for registered users (guests have no account),
+  // and only if they were actually taken (card orders take them once paid).
   const phone = order.customer?.phone;
   const earned = Number(order.loyaltyPoints?.earned)   || 0;
   const redeemed = Number(order.loyaltyPoints?.redeemed) || 0;
-  if (!order.isGuest && phone && (earned > 0 || redeemed > 0)) {
+  if (!order.isGuest && phone && (earned > 0 || redeemed > 0) && order.loyaltyPoints?.applied !== false) {
     const { rows: uRows } = await client.query(
       "SELECT data FROM users WHERE id = $1 FOR UPDATE",
       [phone]
@@ -148,11 +149,11 @@ async function reapplyAccountingForOrder(client, order) {
     }
   }
 
-  // Loyalty points — re-deduct redeemed, re-credit earned
+  // Loyalty points — re-deduct redeemed, re-credit earned (only if they were taken)
   const phone = order.customer?.phone;
   const earned = Number(order.loyaltyPoints?.earned)   || 0;
   const redeemed = Number(order.loyaltyPoints?.redeemed) || 0;
-  if (!order.isGuest && phone && (earned > 0 || redeemed > 0)) {
+  if (!order.isGuest && phone && (earned > 0 || redeemed > 0) && order.loyaltyPoints?.applied !== false) {
     const { rows: uRows } = await client.query(
       "SELECT data FROM users WHERE id = $1 FOR UPDATE",
       [phone]
@@ -175,6 +176,34 @@ async function reapplyAccountingForOrder(client, order) {
 
 
 /**
+ * Take the loyalty points of a card order once Mamo has confirmed the payment.
+ * Card orders are saved with `applied: false`, so an unpaid checkout never costs
+ * points. Legacy orders (no flag) count as applied. Caller holds the transaction.
+ */
+async function applyLoyaltyForOrder(client, order) {
+  const lp = order.loyaltyPoints || {};
+  if (lp.applied !== false) return order;
+  const phone = order.customer?.phone;
+  const earned = Number(lp.earned) || 0;
+  const redeemed = Number(lp.redeemed) || 0;
+  if (!order.isGuest && phone && (earned > 0 || redeemed > 0)) {
+    const { rows: uRows } = await client.query(
+      "SELECT data FROM users WHERE id = $1 FOR UPDATE",
+      [phone]
+    );
+    if (uRows.length) {
+      const u = uRows[0].data;
+      const newPoints = Math.max(0, (Number(u.points) || 0) - redeemed) + earned;
+      await client.query(
+        "UPDATE users SET data = $1 WHERE id = $2",
+        [{ ...u, points: newPoints }, phone]
+      );
+    }
+  }
+  return { ...order, loyaltyPoints: { ...lp, applied: true } };
+}
+
+/**
  * Cancel an order inside a transaction the caller opened: restore stock and
  * reverse coupon + points. Idempotent through the flags the helpers set.
  */
@@ -193,5 +222,6 @@ module.exports = {
   deductStockForOrder,
   reverseAccountingForOrder,
   reapplyAccountingForOrder,
+  applyLoyaltyForOrder,
   cancelOrderInTx,
 };

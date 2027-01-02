@@ -400,15 +400,6 @@ router.post("/", createOrderLimiter, async (req, res) => {
       return res.status(400).json({ error: `الحد الأدنى للطلب: ${minOrder}` });
     }
 
-    // Apply points debit + earn credit to user row in this same transaction
-    if (userRow) {
-      const newBalance = Math.max(0, (Number(userRow.points) || 0) - pointsRedeemed) + earned;
-      await client.query(
-        "UPDATE users SET data = $1 WHERE id = $2",
-        [{ ...userRow, points: newBalance }, userId]
-      );
-    }
-
     const serverTotals = {
       subtotal,
       couponCode: appliedCoupon?.code || null,
@@ -484,6 +475,18 @@ router.post("/", createOrderLimiter, async (req, res) => {
       validSlot = deliverySlot;
     }
 
+    // Points debit + earn credit go to the user row in this same transaction. A card
+    // order takes them only after Mamo confirms the payment (applyLoyaltyForOrder),
+    // so an unpaid card checkout never costs the customer points.
+    const loyaltyNow = method !== "card";
+    if (userRow && loyaltyNow) {
+      const newBalance = Math.max(0, (Number(userRow.points) || 0) - pointsRedeemed) + earned;
+      await client.query(
+        "UPDATE users SET data = $1 WHERE id = $2",
+        [{ ...userRow, points: newBalance }, userId]
+      );
+    }
+
     const order = {
       id,
       type: isBundle ? "BUNDLE" : "STANDARD",
@@ -491,7 +494,7 @@ router.post("/", createOrderLimiter, async (req, res) => {
       items: verifiedItems,
       totals: serverTotals,
       payment,
-      loyaltyPoints: { earned, redeemed: pointsRedeemed },
+      loyaltyPoints: { earned, redeemed: pointsRedeemed, applied: loyaltyNow },
       status: "NEW",
       statusHistory: [{ status: "NEW", at: new Date().toISOString() }],
       // Secret for the public tracking page (/track/:id?t=…) — ids are guessable
