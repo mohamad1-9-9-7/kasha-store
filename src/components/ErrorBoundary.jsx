@@ -1,5 +1,6 @@
 import React from "react";
 import { reportError } from "../utils/errorReporter";
+import { isChunkLoadError, reloadOnceForChunk } from "../utils/chunkReload";
 import { IAlert } from "./ui/icons";
 
 export default class ErrorBoundary extends React.Component {
@@ -13,6 +14,8 @@ export default class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, info) {
+    // A lazy page whose chunk vanished after a deploy: load the new build once.
+    if (isChunkLoadError(error) && reloadOnceForChunk()) return;
     console.error("ErrorBoundary caught:", error, info);
     reportError(error, { source: "ErrorBoundary", componentStack: info?.componentStack });
   }

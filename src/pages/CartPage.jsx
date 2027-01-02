@@ -92,6 +92,8 @@ export default function CartPage() {
     afterDisc, vatAmount, grandTotal,
     zoneFreeOver, toFreeShip, freeShipPct, isFreeShip,
   } = useCheckout({ items, allProducts, storeSettings, emirate: form.city, couponDiscount, redeemPoints, userPoints });
+  // Points UI (balance, redeem box, "you'll earn" lines) shows only when the loyalty display is on.
+  const LOYALTY_UI = POINTS_ENABLED && storeSettings.showLoyalty === true;
 
 
   /* ── تعبئة بيانات المستخدم ── */
@@ -376,7 +378,7 @@ export default function CartPage() {
         orderId,
         count: items.length,
         pendingInvoice: createdOrder || null,
-        earnedMsg: user && shownEarned > 0 ? (isAr ? `ربحت ${shownEarned} نقطة من هالطلب` : `You earned ${shownEarned} points`) : "",
+        earnedMsg: LOYALTY_UI && user && shownEarned > 0 ? (isAr ? `ربحت ${shownEarned} نقطة من هالطلب` : `You earned ${shownEarned} points`) : "",
       });
     } catch (e) {
       console.error(e);
@@ -747,7 +749,7 @@ export default function CartPage() {
               </div>
 
               {/* نقاط الولاء */}
-              {POINTS_ENABLED && userPoints >= POINTS_REDEEM_RATE && (
+              {LOYALTY_UI && userPoints >= POINTS_REDEEM_RATE && (
                 <div style={S.card}>
                   <h3 style={{ fontWeight: 600, fontSize: 16, color: "var(--text)", marginBottom: 14 }}>{isAr ? "نقاط الولاء" : "Loyalty Points"}</h3>
                   <div style={{ background: "var(--pro-bg)", border: "1.5px solid var(--line)", borderRadius: "var(--radius)", padding: "14px" }}>
@@ -976,7 +978,7 @@ export default function CartPage() {
               </div>
 
               {/* نقاط ستكسبها */}
-              {POINTS_ENABLED && (
+              {LOYALTY_UI && (
                 <div style={{ background: "var(--pro-bg)", border: "1.5px solid var(--line)", borderRadius: "var(--radius-lg)", padding: "12px 16px", display: "flex", alignItems: "center", gap: 10 }}>
                   <span style={{ fontSize: 20 }}>⭐</span>
                   <span style={{ fontSize: 13, color: "var(--pro)", fontWeight: 600 }}>

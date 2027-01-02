@@ -55,7 +55,8 @@ export default function BundlePage() {
   const { categories: allCats } = useCategories();
   const categories = useMemo(() => allCats.filter(c => products.some(p => p.category === c.name || p.category === c.id)), [allCats, products]);
   const { settings: storeSettings } = useSettings();
-  const POINTS_ENABLED = storeSettings.pointsEnabled !== false;
+  // Points are shown only when the owner turns the loyalty display on (storeSettings.showLoyalty).
+  const POINTS_ENABLED = storeSettings.pointsEnabled !== false && storeSettings.showLoyalty === true;
   const POINTS_PER_AED = Number(storeSettings.pointsPerAED) || 1;
   const VAT_ENABLED    = storeSettings.vatEnabled !== false;
   const VAT_PERCENT    = Number(storeSettings.vatPercent) || 0;

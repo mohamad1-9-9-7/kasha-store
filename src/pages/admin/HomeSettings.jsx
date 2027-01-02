@@ -103,8 +103,11 @@ export default function HomeSettings({ settings, setSettings, curTab, ui }) {
     <Row Icon={IconTag} title="العروض" hint="شريط العرض المحدود وقسم المنتجات المخفّضة">
       <Switch checked={settings.homeShowSale !== false} onChange={set("homeShowSale")} label={["ظاهر", "مخفي"]} />
     </Row>
-    <Row Icon={IGift} title="اعمل باقتك" hint="البانر اللي بيدعي الزبون يجمع باقة بخصم">
-      <Switch checked={settings.homeShowBundle !== false} onChange={set("homeShowBundle")} label={["ظاهر", "مخفي"]} />
+    <Row Icon={IGift} title="اعمل باقتك" hint="مخفي افتراضياً. لما يكون ظاهر: بانر الرئيسية، شريحة الهيرو، وروابط الموقع">
+      <Switch checked={settings.showBundles === true} onChange={set("showBundles")} label={["ظاهر", "مخفي"]} />
+    </Row>
+    <Row Icon={IGift} title="نقاط الولاء" hint="مخفي افتراضياً. لما يكون ظاهر: الزبون يشوف رصيد نقاطه، ويستبدلها بالسلة. النقاط تنحسب وتنضاف بالطلبات حتى لو مخفية">
+      <Switch checked={settings.showLoyalty === true} onChange={set("showLoyalty")} label={["ظاهر", "مخفي"]} />
     </Row>
     <Row Icon={IBox} title="وصل حديثاً" hint="آخر المنتجات اللي ضفتها">
       <Switch checked={settings.homeShowNew !== false} onChange={set("homeShowNew")} label={["ظاهر", "مخفي"]} />

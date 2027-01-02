@@ -24,6 +24,9 @@ const DEFAULTS = {
   vatEnabled:        true, // تفعيل حساب الضريبة
   vatPercent:        5,    // نسبة الضريبة (%)
   vatIncluded:       true, // true = السعر شامل الضريبة، false = تُضاف فوق السعر
+  // عرض الباقات ونقاط الولاء للزبون (مخفيان افتراضياً)
+  showBundles:       false,
+  showLoyalty:       false,
 };
 
 // Cached on every load so non-hook helpers (fmt, priceVat) can read VAT config synchronously.

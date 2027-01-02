@@ -78,6 +78,11 @@ const RouteFallback = () => (
 
 function App() {
   const { pathname } = useLocation(); // also forces re-render on route change
+  // Every page change starts at the top. Hash links keep their own scroll.
+  useEffect(() => {
+    if (window.location.hash) return;
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [pathname]);
   // fmtPrice() reads the VAT settings from a cache that useSettings writes after
   // the fetch. Subscribing here re-renders the tree once settings arrive, so
   // product prices use the fresh VAT instead of last visit's.

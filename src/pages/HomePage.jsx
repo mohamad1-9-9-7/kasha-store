@@ -53,6 +53,7 @@ export default function HomePage() {
   const rate = (id) => ({ stars: Number(ratings[String(id)]?.avg || 0), count: Number(ratings[String(id)]?.count || 0) });
   const { settings } = useSettings();
   const show = (k) => settings[k] !== false;
+  const showBundles = settings.showBundles === true; // off unless the owner turns it on
   const perks = perksFrom(settings);
   const [recentIds, setRecentIds] = useState([]);
   useEffect(() => { setRecentIds(getRecentlyViewed().map((p) => String(p.id))); }, []);
@@ -78,9 +79,9 @@ export default function HomePage() {
     title: (ar ? settings.homeHeroTitle : settings.homeHeroTitleEn) || (ar ? "الأناقة في بساطتها" : "Quiet luxury for every day"),
     text: (ar ? settings.homeHeroText : settings.homeHeroTextEn) || (ar ? "منتجات مختارة بعناية من كل الأقسام، وتوصيل سريع لكل الإمارات." : "Carefully chosen products from every category, with fast delivery across the UAE."),
     image: heroImg ? cldOptimize(heroImg, { w: 1400 }) : "",
-    primary: shop, secondary: show("homeShowBundle") ? build : null,
+    primary: shop, secondary: showBundles ? build : null,
   }];
-  if (show("homeShowBundle")) slides.push({
+  if (showBundles) slides.push({
     key: "bundle", dark: true,
     eyebrow: ar ? "باقات التوفير" : "Bundle savings",
     title: ar ? `اختار من 2 لـ 4 منتجات ووفّر لحد ${maxSave}%` : `Pick 2–4 products and save up to ${maxSave}%`,
@@ -108,6 +109,17 @@ export default function HomePage() {
 
       <HeroSlider slides={slides} lang={lang} />
 
+      {/* Real products right after the hero: featured, or newest when nothing is featured */}
+      {(featured.length > 0 || newest.length > 0) && (
+        <motion.section {...revealSec} className="hp-wrap hp-sec">
+          <SectionHead
+            title={featured.length ? (ar ? "الأكثر طلباً" : "Featured") : (ar ? "وصل حديثاً" : "New in")}
+            sub={featured.length ? (ar ? "مختارات زباينّا" : "Our customers' favourites") : (ar ? "آخر الإضافات" : "Latest additions")}
+            to="/search?q=" cta={ar ? "عرض الكل" : "View all"} />
+          <ProductGrid>{(featured.length ? featured : newest).map((p, i) => <ProductCard key={p.id} p={p} idx={i} rating={rate(p.id)} showCategory />)}</ProductGrid>
+        </motion.section>
+      )}
+
       {/* Perks */}
       <div className="hp-perks-band">
         <div className="hp-wrap hp-perks">
@@ -133,7 +145,7 @@ export default function HomePage() {
       </>)}
 
       {/* Bundle banner */}
-      {show("homeShowBundle") && (
+      {showBundles && (
         <motion.section {...revealSec} className="hp-wrap hp-sec-sm">
           <div className="hp-bundle hp-glass reveal">
             <div className="hp-bundle-copy">
@@ -177,17 +189,6 @@ export default function HomePage() {
               </a>
             ))}
           </div>
-        </motion.section>
-      )}
-
-      {/* Featured (or newest when nothing is featured) */}
-      {(featured.length > 0 || newest.length > 0) && (
-        <motion.section {...revealSec} className="hp-wrap hp-sec">
-          <SectionHead
-            title={featured.length ? (ar ? "الأكثر طلباً" : "Featured") : (ar ? "وصل حديثاً" : "New in")}
-            sub={featured.length ? (ar ? "مختارات زباينّا" : "Our customers' favourites") : (ar ? "آخر الإضافات" : "Latest additions")}
-            to="/search?q=" cta={ar ? "عرض الكل" : "View all"} />
-          <ProductGrid>{(featured.length ? featured : newest).map((p, i) => <ProductCard key={p.id} p={p} idx={i} rating={rate(p.id)} showCategory />)}</ProductGrid>
         </motion.section>
       )}
 

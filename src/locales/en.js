@@ -3,7 +3,7 @@ const en = {
   dir: "ltr",
   // General
   store_name: "Kashkha",
-  back: "Back →",
+  back: "Back",
   cart_btn: "Cart",
   loading: "Loading...",
   view_all: "View All →",

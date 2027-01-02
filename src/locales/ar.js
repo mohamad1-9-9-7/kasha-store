@@ -3,7 +3,7 @@ const ar = {
   dir: "rtl",
   // عام
   store_name: "كشخة",
-  back: "← رجوع",
+  back: "رجوع",
   cart_btn: "السلة",
   loading: "جاري التحميل...",
   view_all: "عرض الكل ←",

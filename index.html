@@ -11,8 +11,7 @@
       // Apply the saved/system theme before React loads, so there is no flash.
       (function () {
         try {
-          var pref = localStorage.getItem("theme") || "light";
-          var dark = pref === "dark" || (pref === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+          var dark = localStorage.getItem("theme") === "dark";
           var admin = /^\/(admin|add-product|customers|manage-categories|coupons|bulk-import|cycles)/.test(location.pathname);
           document.documentElement.setAttribute("data-theme", dark && !admin ? "dark" : "light");
         } catch (e) {}
@@ -49,6 +48,25 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // Before React loads: if a built module or chunk fails (usually after a deploy),
+      // reload once. Same 10 s guard as src/utils/chunkReload.js, so it cannot loop.
+      (function () {
+        function reloadOnce() {
+          try {
+            var last = Number(sessionStorage.getItem("chunk-reload-at") || 0);
+            if (Date.now() - last < 10000) return;
+            sessionStorage.setItem("chunk-reload-at", String(Date.now()));
+            location.reload();
+          } catch (e) {}
+        }
+        window.addEventListener("vite:preloadError", function (e) { e.preventDefault(); reloadOnce(); });
+        window.addEventListener("error", function (e) {
+          var t = e.target;
+          if (t && t.tagName === "SCRIPT" && /\/assets\//.test(t.src || "")) reloadOnce();
+        }, true);
+      })();
+    </script>
     <script type="module" src="/src/main.jsx"></script>
     <script>
       // SW only in production — dev mode causes "unknown error" when caching Vite's hashed chunks.

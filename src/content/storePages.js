@@ -74,7 +74,6 @@ Privacy questions: WhatsApp {whatsapp}`,
 
 ## الأسعار
 - جميع الأسعار بالدرهم الإماراتي (د.إ).
-- الأسعار شاملة ضريبة القيمة المضافة ما لم يُذكر غير ذلك.
 - قد تتغير الأسعار والعروض دون إشعار مسبق، ولا يؤثر ذلك على الطلبات المؤكدة.
 
 ## الدفع
@@ -102,7 +101,6 @@ Privacy questions: WhatsApp {whatsapp}`,
 
 ## Prices
 - All prices are in UAE dirhams (AED).
-- Prices include VAT unless stated otherwise.
 - Prices and offers may change without notice; confirmed orders are not affected.
 
 ## Payment

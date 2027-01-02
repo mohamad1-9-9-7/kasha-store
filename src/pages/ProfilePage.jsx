@@ -6,6 +6,7 @@ import { useToast } from "../context/ToastContext";
 import { useLang } from "../context/LanguageContext";
 import { T } from "../i18n";
 import { apiFetch, setToken } from "../api";
+import { useSettings } from "../hooks/useSettings";
 import { IEye, IEyeOff, IBox, IGift, IWhatsApp, IArrow } from "../components/ui/icons";
 
 const EMIRATES_AR = ["دبي", "أبو ظبي", "الشارقة", "عجمان", "رأس الخيمة", "الفجيرة", "أم القيوين"];
@@ -16,6 +17,7 @@ const panel = { background: "var(--glass-bg)", borderRadius: "var(--radius-lg)",
 
 export default function ProfilePage() {
   const navigate = useNavigate();
+  const showLoyalty = useSettings().settings.showLoyalty === true; // points and invite are hidden unless on
   const toast    = useToast();
   const { lang } = useLang();
   const t = k => T[lang][k] ?? T.ar[k] ?? k;
@@ -151,13 +153,13 @@ export default function ProfilePage() {
           </div>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: user.points > 0 ? "1fr 1fr" : "1fr", gap: 12, marginBottom: 28 }}>
+        <div style={{ display: "grid", gridTemplateColumns: showLoyalty && user.points > 0 ? "1fr 1fr" : "1fr", gap: 12, marginBottom: 28 }}>
           <Link to="/my-orders" className="profile-tile">
             <IBox size={20} sw={1.4} />
             <span style={{ flex: 1 }}>{t("my_orders")}</span>
             <IArrow size={15} />
           </Link>
-          {user.points > 0 && (
+          {showLoyalty && user.points > 0 && (
             <div className="profile-tile" style={{ cursor: "default" }}>
               <IGift size={20} sw={1.4} />
               <span style={{ flex: 1 }}>{isAr ? "نقاطك" : "Your points"}</span>
@@ -213,7 +215,7 @@ export default function ProfilePage() {
         )}
 
         {/* ادعُ صديق */}
-        {tab === "info" && ref?.enabled && ref.code && (
+        {showLoyalty && tab === "info" && ref?.enabled && ref.code && (
           <div style={{ background: "var(--glass-bg)", borderRadius: "var(--radius-lg)", border: "1px solid var(--line)", padding: "22px 24px", marginTop: 16, display: "grid", gap: 12 }}>
             <div className="display" style={{ fontSize: 24, color: "var(--text)" }}>{isAr ? "ادعُ صديق" : "Invite a friend"}</div>
             <div style={{ fontSize: 14, color: "var(--text-2)", lineHeight: 1.8 }}>

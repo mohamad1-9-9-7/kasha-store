@@ -16,7 +16,7 @@
   --line-strong: #CFC7BB;
   --text: #141414;
   --text-2: #665F57;
-  --text-3: #958E84;
+  --text-3: #6E675E;
   /* Primary buttons use the brand accent (bordeaux) */
   --ink: #8B3A2C;
   --ink-hover: #702E22;
@@ -38,6 +38,11 @@
   --radius-lg: 3px;
   --ease: cubic-bezier(.2,.7,.2,1);
 }
+/* Readability: small inline text on the storefront goes up one size (11→12px, 12→13px).
+   Storefront only: admin pages keep their dense sizes. */
+html:not(.is-admin) [style*="font-size: 11px"] { font-size: 12px !important; }
+html:not(.is-admin) [style*="font-size: 12px"] { font-size: 13px !important; }
+
 /* Admin dashboard: the neutral "settings console" palette (always light). */
 html.is-admin {
   color-scheme: light;
@@ -77,7 +82,7 @@ html.is-admin {
   --line-strong: #3A3A42;
   --text: #EEEAE3;
   --text-2: #9E978D;
-  --text-3: #7E786F;
+  --text-3: #A39D93;
   --ink: #D6B47A;
   --ink-hover: #E4C690;
   --on-ink: #0C0C0E;

@@ -53,6 +53,7 @@ function Count({ n }) {
  * wishlist, account and bag. Sticky, white card with a hairline under it.
  */
 export function SiteHeader() {
+  const { settings: storeSettings } = useSettings();
   const { t, ar } = useT();
   const navigate = useNavigate();
   const user = safeParse("user");
@@ -80,7 +81,7 @@ export function SiteHeader() {
   const links = [
     ["/home", ar ? "الرئيسية" : "Home"],
     ["/search?q=", ar ? "المتجر" : "Shop"],
-    ["/bundle", ar ? "اصنع باقتك" : "Build a bundle"],
+    ...(storeSettings.showBundles === true ? [["/bundle", ar ? "اصنع باقتك" : "Build a bundle"]] : []),
     ["/my-orders", ar ? "طلباتي" : "My orders"],
     ["/contact", ar ? "تواصل معنا" : "Contact"],
   ];
@@ -169,7 +170,7 @@ export function SiteFooter() {
               </div>
             )}
           </div>
-          {col(ar ? "تسوّق" : "Shop", [["/home", ar ? "الرئيسية" : "Home"], ["/search?q=", ar ? "كل المنتجات" : "All products"], ["/bundle", ar ? "اصنع باقتك" : "Build a bundle"], ["/wishlist", ar ? "المفضلة" : "Wishlist"]])}
+          {col(ar ? "تسوّق" : "Shop", [["/home", ar ? "الرئيسية" : "Home"], ["/search?q=", ar ? "كل المنتجات" : "All products"], ...(settings.showBundles === true ? [["/bundle", ar ? "اصنع باقتك" : "Build a bundle"]] : []), ["/wishlist", ar ? "المفضلة" : "Wishlist"]])}
           {col(ar ? "المساعدة" : "Help", [["/contact", ar ? "تواصل معنا" : "Contact"], ["/my-orders", ar ? "تتبّع طلبك" : "Track order"], ["/page/returns", ar ? "الإرجاع والاستبدال" : "Returns"], ["/page/faq", ar ? "الأسئلة الشائعة" : "FAQ"]])}
           {col(ar ? "معلومات" : "Info", [["/page/privacy", ar ? "الخصوصية" : "Privacy"], ["/page/terms", ar ? "الشروط والأحكام" : "Terms"]])}
         </div>

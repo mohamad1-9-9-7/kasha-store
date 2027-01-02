@@ -3,31 +3,25 @@ import { useLocation } from "react-router-dom";
 
 /*
  * Light ("quiet luxury") / dark ("dark premium") theme.
- * pref: "system" (follow the phone) | "light" | "dark" — saved in localStorage.
+ * Light is the default for every visitor. Dark only when the visitor picked it.
+ * Older saved values ("system" or anything else) count as light.
+ * pref: "light" | "dark" — saved in localStorage.
  * index.html sets data-theme before React loads, so the first paint is right.
  * Admin pages always stay light: they keep their own monochrome design.
  */
-const ThemeCtx = createContext({ pref: "system", theme: "light", setPref: () => {}, toggle: () => {} });
+const ThemeCtx = createContext({ pref: "light", theme: "light", setPref: () => {}, toggle: () => {} });
 
 const ADMIN_RE = /^\/(admin|add-product|customers|manage-categories|coupons|bulk-import|cycles)/;
-const systemDark = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+
+const readPref = () => {
+  try { return localStorage.getItem("theme") === "dark" ? "dark" : "light"; } catch { return "light"; }
+};
 
 export function ThemeProvider({ children }) {
   const { pathname } = useLocation();
-  const [pref, setPrefState] = useState(() => {
-    try { return localStorage.getItem("theme") || "light"; } catch { return "light"; }
-  });
-  const [sysDark, setSysDark] = useState(systemDark);
+  const [pref, setPrefState] = useState(readPref);
 
-  useEffect(() => {
-    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
-    if (!mq) return;
-    const on = (e) => setSysDark(e.matches);
-    mq.addEventListener?.("change", on);
-    return () => mq.removeEventListener?.("change", on);
-  }, []);
-
-  const wantsDark = pref === "dark" || (pref === "system" && sysDark);
+  const wantsDark = pref === "dark";
   const theme = wantsDark && !ADMIN_RE.test(pathname) ? "dark" : "light";
 
   useEffect(() => {
@@ -36,8 +30,9 @@ export function ThemeProvider({ children }) {
   }, [theme]);
 
   const setPref = useCallback((p) => {
-    setPrefState(p);
-    try { localStorage.setItem("theme", p); } catch {}
+    const next = p === "dark" ? "dark" : "light";
+    setPrefState(next);
+    try { localStorage.setItem("theme", next); } catch {}
   }, []);
   const toggle = useCallback(() => setPref(wantsDark ? "light" : "dark"), [wantsDark, setPref]);
 
