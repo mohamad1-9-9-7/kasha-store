@@ -5,7 +5,7 @@ import { CartContext } from "../context/CartContext";
 import { useLang } from "../context/LanguageContext";
 
 /**
- * Where Stripe sends the customer back.
+ * Where Mamo sends the customer back.
  *   /payment/success?order=..&t=..  → wait for the webhook to mark the order PAID
  *   /payment/cancel?order=..&t=..   → cancel the pending order (frees stock); cart is kept
  */

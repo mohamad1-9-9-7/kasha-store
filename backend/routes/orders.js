@@ -7,7 +7,6 @@ const { v4: uuidv4 } = require("uuid");
 const { sendOrderNotifications, sendStatusUpdate, sendInvoice } = require("../lib/orderNotify");
 const { explainError } = require("../lib/mailer");
 const referrals = require("../lib/referrals");
-const stripe = require("../lib/stripe");
 const mamo = require("../lib/mamo");
 const { normalizePhone, isValidPhone } = require("../lib/phone");
 const { parseZones } = require("../lib/shipping");
@@ -428,12 +427,12 @@ router.post("/", createOrderLimiter, async (req, res) => {
     };
 
     // Sanitize accepted payment method — never trust raw client value.
-    // "card" is accepted only when Stripe keys are configured on the server.
+    // "card" is accepted only when Mamo is configured on the server.
     // Cash and bank transfer can each be switched off from Settings → Payments.
     const allowedPay = new Set([
       ...(settings.cashEnabled !== false ? ["cash"] : []),
       ...(settings.bankEnabled !== false ? ["bank"] : []),
-      ...(stripe.isEnabled() || mamo.isEnabled() ? ["card"] : []),
+      ...(mamo.isEnabled() ? ["card"] : []),
     ]);
     const payIn = req.body.payment || {};
     if (!allowedPay.has(payIn.method)) {
@@ -447,8 +446,7 @@ router.post("/", createOrderLimiter, async (req, res) => {
       transferRef: method === "bank" ? String(payIn.transferRef || "").slice(0, 200) : "",
       status: PAY_STATUS[method],
       // Secret for the public payment endpoints — order ids are guessable.
-      // provider is fixed now, so a later config change can't switch an open order's gateway
-      ...(method === "card" ? { token: crypto.randomUUID(), provider: mamo.isEnabled() ? "mamo" : "stripe" } : {}),
+      ...(method === "card" ? { token: crypto.randomUUID(), provider: "mamo" } : {}),
     };
 
     // Validate delivery slot (only after settings load — we already have it above)

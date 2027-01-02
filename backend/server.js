@@ -64,12 +64,11 @@ app.use(
   })
 );
 
-// Stripe webhook needs the raw body for signature checks — mount before express.json.
+// Webhooks that check signatures need the raw body, so they are mounted before express.json.
 // Any write under /api clears the public response cache (see lib/responseCache.js).
 app.use("/api", invalidateOnWrite);
 
 const payments = require("./routes/payments");
-app.post("/api/payments/webhook", express.raw({ type: "application/json", limit: "1mb" }), payments.webhookHandler);
 // Mamo: raw bytes for the signature check, any content type (verified in the sandbox).
 app.post("/api/mamo/webhook", express.raw({ type: "*/*", limit: "1mb" }), payments.mamoWebhookHandler);
 

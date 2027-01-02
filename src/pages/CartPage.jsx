@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { CartContext, lineKey } from "../context/CartContext";
-import { apiFetch } from "../api";
+import { apiFetch, isCustomerSignedIn } from "../api";
 import { C, shadow, inputBase, focusIn, focusOut, safeParse, fmt, fmtPrice, prodName } from "../Theme";
 import FlowPrice from "../components/FlowPrice";
 import MiniNav from "../components/MiniNav";
@@ -102,7 +102,7 @@ export default function CartPage() {
     }
   }, []);
 
-  // Card option shows only when the server has Stripe keys
+  // Card option shows only when the server has Mamo keys
   const [cardEnabled, setCardEnabled] = useState(false);
   // Payment methods the owner turned on in Settings → Payments.
   const payOptions = [
@@ -230,8 +230,9 @@ export default function CartPage() {
   useEffect(() => {
     const phone = (form.phone || "").replace(/\D/g, "");
     if (!phone || phone.length < 7 || !items?.length) return;
-    // Only logged-in shoppers are saved (the server refuses guests), so skip guests here.
-    if (!localStorage.getItem("token")) return;
+    // Only logged-in shoppers are saved (the server refuses guests and admins), so skip
+    // everyone else here. An admin's token sent here gets a 401, and apiFetch would sign the admin out.
+    if (!isCustomerSignedIn()) return;
     const handle = setTimeout(() => {
       apiFetch("/api/abandoned-carts", {
         method: "POST",

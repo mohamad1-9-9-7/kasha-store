@@ -223,7 +223,7 @@ test("sweeper: cancels unpaid Mamo orders older than 30 min and restores stock",
   db.products.set("p1", { id: "p1", stock: 5 });
   db.orders.set("ORD-OLD", order({ id: "ORD-OLD", createdAt: minutesAgo(45) }));
   db.orders.set("ORD-NEW", order({ id: "ORD-NEW", createdAt: minutesAgo(5) }));
-  db.orders.set("ORD-STRIPE", order({ id: "ORD-STRIPE", createdAt: minutesAgo(45), payment: { method: "card", provider: "stripe", status: "CARD_PENDING", token: "t" } }));
+  db.orders.set("ORD-OTHER", order({ id: "ORD-OTHER", createdAt: minutesAgo(45), payment: { method: "card", provider: "other", status: "CARD_PENDING", token: "t" } }));
   const n = await sweepUnpaidMamoOrders();
   assert.equal(n, 1);
   const old = db.orders.get("ORD-OLD");
@@ -231,7 +231,7 @@ test("sweeper: cancels unpaid Mamo orders older than 30 min and restores stock",
   assert.equal(old.payment.status, "CARD_EXPIRED");
   assert.equal(db.products.get("p1").stock, 7, "2 units back on the shelf");
   assert.equal(db.orders.get("ORD-NEW").status, "NEW", "recent order untouched");
-  assert.equal(db.orders.get("ORD-STRIPE").status, "NEW", "Stripe orders are left to Stripe's webhook");
+  assert.equal(db.orders.get("ORD-OTHER").status, "NEW", "only Mamo orders are swept");
 });
 
 test("sweeper: a paid order is never canceled", async () => {

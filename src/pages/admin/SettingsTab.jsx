@@ -85,7 +85,7 @@ export default function SettingsTab({
     { group: "البيع" },
     { id: "shipping", Icon: IconTruck,   label: "الشحن والضريبة",   desc: "رسوم التوصيل، الشحن المجاني، المناطق، وضريبة القيمة المضافة.", keywords: "شحن مجاني رسوم حد أدنى مناطق إمارات وزن ضريبة vat",
       tabs: [["fees", "الرسوم"], ["zones", "مناطق الشحن"], ["vat", "الضريبة"]] },
-    { id: "payments", Icon: IconReceipt, label: "طرق الدفع",        desc: "شو بيقدر الزبون يختار وقت الدفع، وبيانات حسابك البنكي.", keywords: "دفع كاش استلام تحويل بنك iban بطاقة stripe apple pay" },
+    { id: "payments", Icon: IconReceipt, label: "طرق الدفع",        desc: "شو بيقدر الزبون يختار وقت الدفع، وبيانات حسابك البنكي.", keywords: "دفع كاش استلام تحويل بنك iban بطاقة مامو mamo apple pay" },
     { id: "loyalty",  Icon: IconStar,    label: "النقاط والدعوات",  desc: "كافئ الزباين على الشراء وعلى دعوة أصحابهم.", keywords: "loyalty نقط نقاط خصم استبدال ولاء دعوة صديق referral" },
     { group: "التسويق والتنبيهات" },
     { id: "pixels",   Icon: IconChart,   label: "بكسلات التتبع",    desc: "اربط المتجر مع إعلانات ميتا وتيك توك وتحليلات جوجل.", keywords: "facebook pixel google analytics tiktok بكسل تتبع" },
@@ -288,11 +288,11 @@ export default function SettingsTab({
                 value={settings.bankDetails || ""} onChange={setVal("bankDetails")} />
             </Row>
           </div>
-          <Row Icon={IGem} title="الدفع بالبطاقة و Apple Pay" hint="عن طريق Stripe">
-            <span className="st-row-hint" style={{ margin: 0 }}>بيظهر لحاله لما تنضاف مفاتيح Stripe على السيرفر.</span>
+          <Row Icon={IGem} title="الدفع بالبطاقة و Apple Pay" hint="عن طريق مامو">
+            <span className="st-row-hint" style={{ margin: 0 }}>بيظهر لحاله لما تنضاف مفاتيح مامو على السيرفر.</span>
           </Row>
           {settings.cashEnabled === false && settings.bankEnabled === false && (
-            <Note>انتبه: سكّرت الكاش والتحويل. إذا Stripe مش مربوط، الزباين ما رح يقدروا يطلبوا.</Note>
+            <Note>انتبه: سكّرت الكاش والتحويل. إذا مامو مش مربوط، الزباين ما رح يقدروا يطلبوا.</Note>
           )}
         </>);
 
