@@ -10,6 +10,15 @@ import { useSettings } from "../hooks/useSettings";
 import { getRecentlyViewed } from "../utils/recentlyViewed";
 import { cldOptimize, realImages, isPlaceholderImg } from "../utils/cloudinary";
 import HeroSlider from "../components/HeroSlider";
+import { motion } from "motion/react";
+
+// Each home section rises and fades in once, as it scrolls into view.
+const revealSec = {
+  initial: { opacity: 0, y: 24 },
+  whileInView: { opacity: 1, y: 0 },
+  viewport: { once: true, amount: 0.15 },
+  transition: { duration: 0.6, ease: [0.22, 1, 0.36, 1] },
+};
 import FlashSaleBanner from "../components/FlashSaleBanner";
 import ProductCard, { ProductGrid } from "../components/ProductCard";
 import { AnnouncementBar, SiteHeader, SiteFooter } from "../components/SiteChrome";
@@ -117,15 +126,15 @@ export default function HomePage() {
       {/* Sale */}
       {show("homeShowSale") && sale.length > 0 && (<>
         <FlashSaleBanner lang={lang} ctaHref="/search?q=" />
-        <section className="hp-wrap hp-sec">
+        <motion.section {...revealSec} className="hp-wrap hp-sec">
           <SectionHead title={ar ? "عروض مختارة" : "Selected offers"} sub={ar ? "أسعار خاصة لفترة محدودة" : "Special prices for a limited time"} to="/search?q=" cta={ar ? "عرض الكل" : "View all"} />
           <ProductGrid>{sale.map((p, i) => <ProductCard key={p.id} p={p} idx={i} rating={rate(p.id)} showCategory />)}</ProductGrid>
-        </section>
+        </motion.section>
       </>)}
 
       {/* Bundle banner */}
       {show("homeShowBundle") && (
-        <section className="hp-wrap hp-sec-sm">
+        <motion.section {...revealSec} className="hp-wrap hp-sec-sm">
           <div className="hp-bundle hp-glass reveal">
             <div className="hp-bundle-copy">
               <div className="hx-eyebrow">{ar ? "وفّر أكتر" : "Save more"}</div>
@@ -149,12 +158,12 @@ export default function HomePage() {
               </div>
             )}
           </div>
-        </section>
+        </motion.section>
       )}
 
       {/* Categories */}
       {cats.length > 0 && (
-        <section className="hp-wrap hp-sec" id="categories">
+        <motion.section {...revealSec} className="hp-wrap hp-sec" id="categories">
           <SectionHead title={ar ? "تسوّق حسب القسم" : "Shop by category"} sub={ar ? "كل اللي بدك ياه، بمكان واحد" : "Everything you need, in one place"} />
           <div className="hp-cats">
             {cats.slice(0, 12).map((c, i) => (
@@ -168,34 +177,34 @@ export default function HomePage() {
               </a>
             ))}
           </div>
-        </section>
+        </motion.section>
       )}
 
       {/* Featured (or newest when nothing is featured) */}
       {(featured.length > 0 || newest.length > 0) && (
-        <section className="hp-wrap hp-sec">
+        <motion.section {...revealSec} className="hp-wrap hp-sec">
           <SectionHead
             title={featured.length ? (ar ? "الأكثر طلباً" : "Featured") : (ar ? "وصل حديثاً" : "New in")}
             sub={featured.length ? (ar ? "مختارات زباينّا" : "Our customers' favourites") : (ar ? "آخر الإضافات" : "Latest additions")}
             to="/search?q=" cta={ar ? "عرض الكل" : "View all"} />
           <ProductGrid>{(featured.length ? featured : newest).map((p, i) => <ProductCard key={p.id} p={p} idx={i} rating={rate(p.id)} showCategory />)}</ProductGrid>
-        </section>
+        </motion.section>
       )}
 
       {/* New in — its own row when "featured" took the slot above */}
       {show("homeShowNew") && featured.length > 0 && newIn.length >= 4 && (
-        <section className="hp-wrap hp-sec">
+        <motion.section {...revealSec} className="hp-wrap hp-sec">
           <SectionHead title={ar ? "وصل حديثاً" : "New in"} sub={ar ? "آخر الإضافات" : "Latest additions"} to="/search?q=" cta={ar ? "عرض الكل" : "View all"} />
           <ProductGrid>{newIn.map((p, i) => <ProductCard key={p.id} p={p} idx={i} rating={rate(p.id)} showCategory />)}</ProductGrid>
-        </section>
+        </motion.section>
       )}
 
       {/* Recently viewed — this visitor's own history */}
       {show("homeShowRecent") && recent.length >= 2 && (
-        <section className="hp-wrap hp-sec">
+        <motion.section {...revealSec} className="hp-wrap hp-sec">
           <SectionHead title={ar ? "شفتهن مؤخراً" : "Recently viewed"} />
           <ProductGrid>{recent.map((p, i) => <ProductCard key={p.id} p={p} idx={i} rating={rate(p.id)} showCategory />)}</ProductGrid>
-        </section>
+        </motion.section>
       )}
 
       <SiteFooter />
