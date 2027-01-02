@@ -8,6 +8,7 @@ const { sendOrderNotifications, sendStatusUpdate, sendInvoice } = require("../li
 const { explainError } = require("../lib/mailer");
 const referrals = require("../lib/referrals");
 const stripe = require("../lib/stripe");
+const mamo = require("../lib/mamo");
 const { normalizePhone, isValidPhone } = require("../lib/phone");
 const { parseZones } = require("../lib/shipping");
 const { computeTotals } = require("../lib/pricing");
@@ -432,7 +433,7 @@ router.post("/", createOrderLimiter, async (req, res) => {
     const allowedPay = new Set([
       ...(settings.cashEnabled !== false ? ["cash"] : []),
       ...(settings.bankEnabled !== false ? ["bank"] : []),
-      ...(stripe.isEnabled() ? ["card"] : []),
+      ...(stripe.isEnabled() || mamo.isEnabled() ? ["card"] : []),
     ]);
     const payIn = req.body.payment || {};
     if (!allowedPay.has(payIn.method)) {
@@ -446,7 +447,8 @@ router.post("/", createOrderLimiter, async (req, res) => {
       transferRef: method === "bank" ? String(payIn.transferRef || "").slice(0, 200) : "",
       status: PAY_STATUS[method],
       // Secret for the public payment endpoints — order ids are guessable.
-      ...(method === "card" ? { token: crypto.randomUUID() } : {}),
+      // provider is fixed now, so a later config change can't switch an open order's gateway
+      ...(method === "card" ? { token: crypto.randomUUID(), provider: mamo.isEnabled() ? "mamo" : "stripe" } : {}),
     };
 
     // Validate delivery slot (only after settings load — we already have it above)

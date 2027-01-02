@@ -121,6 +121,7 @@ function App() {
           <Route path="/shared/:token" element={<SharedCartPage />} />
           <Route path="/payment/success" element={<PaymentResult outcome="success" />} />
           <Route path="/payment/cancel"  element={<PaymentResult outcome="cancel" />} />
+          <Route path="/payment/failed"  element={<PaymentResult outcome="failed" />} />
           <Route path="/page/:slug" element={<StorePage />} />
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/track/:id" element={<TrackOrder />} />

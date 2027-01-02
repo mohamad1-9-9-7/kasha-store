@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const { pool } = require("../db");
 const stripe = require("../lib/stripe");
+const mamo = require("../lib/mamo");
 const { findOrderRow, cancelOrderInTx } = require("../lib/orderLifecycle");
 const { sendOrderNotifications } = require("../lib/orderNotify");
 
@@ -25,7 +26,7 @@ function frontendBase(req) {
 
 // Public: lets the cart show or hide the card option.
 router.get("/config", (req, res) => {
-  res.json({ card: stripe.isEnabled() });
+  res.json({ card: stripe.isEnabled() || mamo.isEnabled() });
 });
 
 // Order ids are guessable (ORD-<time>), so every public payment endpoint also
@@ -38,7 +39,6 @@ function tokenOk(order, token) {
 // Public + token: create the hosted checkout page.
 router.post("/checkout", async (req, res) => {
   try {
-    if (!stripe.isEnabled()) return res.status(400).json({ error: "الدفع بالبطاقة غير متاح حالياً" });
     const orderId = String(req.body?.orderId || "");
     if (!orderId) return res.status(400).json({ error: "رقم الطلب مطلوب" });
 
@@ -51,12 +51,30 @@ router.post("/checkout", async (req, res) => {
     if (order.payment?.status !== "CARD_PENDING") return res.status(409).json({ error: "الطلب مدفوع مسبقاً" });
 
     const base = frontendBase(req);
-    const session = await stripe.createCheckoutSession({
-      order,
-      successUrl: `${base}/payment/success?order=${encodeURIComponent(order.id)}&t=${order.payment.token}`,
-      cancelUrl: `${base}/payment/cancel?order=${encodeURIComponent(order.id)}&t=${order.payment.token}`,
-    });
+    const successUrl = `${base}/payment/success?order=${encodeURIComponent(order.id)}&t=${order.payment.token}`;
+    const cancelUrl = `${base}/payment/cancel?order=${encodeURIComponent(order.id)}&t=${order.payment.token}`;
 
+    // The provider is fixed when the order is placed (POST /orders).
+    if (order.payment.provider === "mamo") {
+      if (!mamo.isEnabled()) return res.status(400).json({ error: "الدفع بالبطاقة غير متاح حالياً" });
+      // Same order asked again (double click, reload): reuse the link, don't make a second one.
+      if (order.payment.mamoUrl) return res.json({ url: order.payment.mamoUrl });
+      // A failed card attempt must NOT cancel the order: the customer can retry on the same
+      // link. Its own page (/payment/failed) does not call /cancel; the sweeper handles unpaid orders.
+      const failedUrl = `${base}/payment/failed?order=${encodeURIComponent(order.id)}&t=${order.payment.token}`;
+      const link = await mamo.createPaymentLink({
+        order,
+        returnUrl: successUrl,
+        failureReturnUrl: failedUrl,
+        lang: req.body?.lang,
+      });
+      const withLink = { ...order, payment: { ...order.payment, mamoLinkId: link.id, mamoUrl: link.payment_url } };
+      await pool.query("UPDATE orders SET data = $1 WHERE id = $2", [withLink, row.id]);
+      return res.json({ url: link.payment_url });
+    }
+
+    if (!stripe.isEnabled()) return res.status(400).json({ error: "الدفع بالبطاقة غير متاح حالياً" });
+    const session = await stripe.createCheckoutSession({ order, successUrl, cancelUrl });
     const updated = { ...order, payment: { ...order.payment, sessionId: session.id } };
     await pool.query("UPDATE orders SET data = $1 WHERE id = $2", [updated, row.id]);
     res.json({ url: session.url });
@@ -178,4 +196,93 @@ async function webhookHandler(req, res) {
   }
 }
 
-module.exports = { router, webhookHandler };
+// ── Mamo ──────────────────────────────────────────────────────────────
+
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+// Marks a Mamo order paid only after Mamo confirms the payment itself. The webhook
+// body is never trusted on its own: the payment is fetched again by its id.
+async function settleMamoPayment(paymentId) {
+  const payment = await mamo.getPayment(paymentId);
+  const orderId = String(payment.external_id || "");
+  if (!orderId || payment.status !== "captured") return; // not paid (yet)
+
+  const client = await pool.connect();
+  let paidOrder = null;
+  try {
+    await client.query("BEGIN");
+    const row = await findOrderRow(orderId, client, { lock: true });
+    if (!row) { await client.query("ROLLBACK"); console.error("mamo webhook: unknown order", orderId); return; }
+    const order = row.data;
+    if (/^PAID/.test(order.payment?.status || "")) { await client.query("ROLLBACK"); return; } // duplicate delivery
+
+    if (!mamo.paymentMatchesOrder(payment, order)) {
+      // Never fulfil a mismatch. Keep it and flag it for the owner to check.
+      console.error("mamo webhook: mismatch", orderId, paymentId);
+      const flagged = {
+        ...order,
+        payment: { ...order.payment, status: "REVIEW_MISMATCH", paymentRef: paymentId, amountPaid: round2(payment.amount) },
+      };
+      await client.query("UPDATE orders SET data = $1 WHERE id = $2", [flagged, row.id]);
+      await client.query("COMMIT");
+      return;
+    }
+
+    // Paid after the order was auto-canceled: keep it canceled and flag it for the owner.
+    const status = order.status === "CANCELED" ? "PAID_AFTER_CANCEL" : "PAID";
+    paidOrder = {
+      ...order,
+      payment: { ...order.payment, status, paymentRef: paymentId, paidAt: new Date().toISOString(), amountPaid: round2(payment.amount) },
+    };
+    await client.query("UPDATE orders SET data = $1 WHERE id = $2", [paidOrder, row.id]);
+    await client.query("COMMIT");
+  } catch (e) {
+    try { await client.query("ROLLBACK"); } catch {}
+    throw e;
+  } finally {
+    client.release();
+  }
+  if (paidOrder) sendOrderNotifications(paidOrder);
+}
+
+// Mamo → us. Mounted in server.js with express.raw BEFORE express.json, because
+// the signature is computed over the exact raw bytes.
+async function mamoWebhookHandler(req, res) {
+  let event;
+  try { event = JSON.parse(req.body.toString("utf8")); } catch { return res.sendStatus(400); }
+  if (!event || typeof event !== "object") return res.sendStatus(400);
+
+  // Registration ping: unsigned, so acknowledge it and do nothing else.
+  if (event.ping === "pong" && Object.keys(event).length === 1) return res.sendStatus(200);
+
+  if (!mamo.authHeaderOk(req.get("Authorization")) || !mamo.verifySignature(req.body, req.get("Mamo-Signature"))) {
+    return res.sendStatus(401);
+  }
+  try {
+    if (event.event_type === "payment.succeeded") await settleMamoPayment(event.id);
+    // payment.failed: no cancel here. The customer may retry on the same link; unpaid
+    // orders are canceled by sweepUnpaidMamoOrders.
+    res.sendStatus(200);
+  } catch (e) {
+    console.error("mamo webhook handler:", e.message);
+    res.sendStatus(500); // Mamo retries on non-2xx
+  }
+}
+
+// Mamo sends no "session expired" event, so an unpaid Mamo order is canceled here
+// after 30 minutes, which frees its stock. Stripe does this through its own webhook.
+async function sweepUnpaidMamoOrders() {
+  const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+  const { rows } = await pool.query(
+    `SELECT id FROM orders
+      WHERE data->'payment'->>'provider' = 'mamo'
+        AND data->'payment'->>'status' = 'CARD_PENDING'
+        AND data->>'createdAt' < $1
+      LIMIT 50`,
+    [cutoff]
+  );
+  for (const r of rows) await markExpired(r.id, "CARD_EXPIRED");
+  return rows.length;
+}
+
+module.exports = { router, webhookHandler, mamoWebhookHandler, sweepUnpaidMamoOrders };

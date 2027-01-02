@@ -70,6 +70,8 @@ app.use("/api", invalidateOnWrite);
 
 const payments = require("./routes/payments");
 app.post("/api/payments/webhook", express.raw({ type: "application/json", limit: "1mb" }), payments.webhookHandler);
+// Mamo: raw bytes for the signature check, any content type (verified in the sandbox).
+app.post("/api/mamo/webhook", express.raw({ type: "*/*", limit: "1mb" }), payments.mamoWebhookHandler);
 
 app.use(express.json({ limit: "5mb" }));
 
@@ -183,7 +185,13 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 3002;
 const server = initDB()
-  .then(() => app.listen(PORT, () => console.log(`🚀 Server on port ${PORT}`)))
+  .then(() => {
+    // Cancel Mamo card orders that were never paid (30 min), every 5 min.
+    setInterval(() => {
+      payments.sweepUnpaidMamoOrders().catch((e) => console.error("mamo sweep:", e.message));
+    }, 5 * 60 * 1000);
+    return app.listen(PORT, () => console.log(`🚀 Server on port ${PORT}`));
+  })
   .catch((e) => {
     console.error("DB init failed:", e);
     process.exit(1);

@@ -28,6 +28,9 @@ export default function PaymentResult({ outcome }) {
       return;
     }
 
+    // Mamo's failed-attempt redirect: show it, but leave the order open so the customer can retry.
+    if (outcome === "failed") { setState("failed"); return; }
+
     // The webhook usually lands within a few seconds; poll for up to ~30s.
     let stopped = false;
     let tries = 0;
