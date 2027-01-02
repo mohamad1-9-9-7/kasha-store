@@ -3,13 +3,17 @@ import React, { useEffect, useState } from "react";
 /**
  * مودال تأكيد للإجراءات الخطرة. العميل لازم يكتب كلمة محدّدة قبل ما يضغط تأكيد.
  */
-export default function DangerConfirm({ open, title, message, requiredText = "حذف", onConfirm, onCancel, busy }) {
+/**
+ * passwordMode: asks for the admin password instead of a typed phrase, and
+ * onConfirm gets the password. `error` shows a message under the field.
+ */
+export default function DangerConfirm({ open, title, message, requiredText = "حذف", passwordMode = false, error, onConfirm, onCancel, busy }) {
   const [typed, setTyped] = useState("");
   useEffect(() => { if (!open) setTyped(""); }, [open]);
 
   if (!open) return null;
 
-  const match = typed.trim() === requiredText;
+  const match = passwordMode ? typed.length > 0 : typed.trim() === requiredText;
 
   return (
     <div onClick={onCancel} style={{
@@ -35,12 +39,16 @@ export default function DangerConfirm({ open, title, message, requiredText = "ح
 
         <div style={{ background: "var(--bad-bg)", border: "1px solid var(--line)", borderRadius: "var(--radius)", padding: "10px 14px", marginBottom: 14 }}>
           <div style={{ fontSize: 12, color: "#991B1B", fontWeight: 600, marginBottom: 6 }}>
-            للتأكيد اكتب <span style={{ background: "#fff", padding: "2px 8px", borderRadius: "var(--radius)", color: "var(--bad)", fontWeight: 600 }}>{requiredText}</span> بالأسفل:
+            {passwordMode
+              ? "للتأكيد اكتب كلمة سر الأدمن بالأسفل:"
+              : <>للتأكيد اكتب <span style={{ background: "#fff", padding: "2px 8px", borderRadius: "var(--radius)", color: "var(--bad)", fontWeight: 600 }}>{requiredText}</span> بالأسفل:</>}
           </div>
           <input
+            type={passwordMode ? "password" : "text"}
+            autoComplete={passwordMode ? "current-password" : "off"}
             value={typed}
             onChange={e => setTyped(e.target.value)}
-            placeholder={requiredText}
+            placeholder={passwordMode ? "كلمة سر الأدمن" : requiredText}
             autoFocus
             style={{
               width: "100%", padding: "10px 14px", borderRadius: "var(--radius)",
@@ -50,7 +58,8 @@ export default function DangerConfirm({ open, title, message, requiredText = "ح
               animation: typed && !match ? "dcShake .3s" : "none",
             }}
           />
-          {typed && !match && <div style={{ fontSize: 11, color: "var(--bad)", marginTop: 4, fontWeight: 600 }}>النص غير مطابق</div>}
+          {!passwordMode && typed && !match && <div style={{ fontSize: 11, color: "var(--bad)", marginTop: 4, fontWeight: 600 }}>النص غير مطابق</div>}
+          {error && <div style={{ fontSize: 12, color: "var(--bad)", marginTop: 6, fontWeight: 600 }}>{error}</div>}
         </div>
 
         <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
@@ -59,7 +68,7 @@ export default function DangerConfirm({ open, title, message, requiredText = "ح
             إلغاء
           </button>
           <button
-            onClick={() => match && !busy && onConfirm()}
+            onClick={() => match && !busy && onConfirm(passwordMode ? typed : undefined)}
             disabled={!match || busy}
             style={{
               background: match ? "var(--bad)" : "#FCA5A5", color: "#fff",

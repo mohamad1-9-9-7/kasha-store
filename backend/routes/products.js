@@ -1,6 +1,6 @@
 const router = require("express").Router();
 const { pool } = require("../db");
-const { requireAdmin, verifyToken } = require("../middleware/auth");
+const { requireAdmin, requireDangerConfirm, verifyToken } = require("../middleware/auth");
 const { v4: uuidv4 } = require("uuid");
 const { translate } = require("../lib/translate");
 
@@ -391,6 +391,18 @@ router.put("/:id", requireAdmin, async (req, res) => {
     res.json(updated);
   } catch (e) {
     console.error("PUT /products:", e);
+    res.status(500).json({ error: "خطأ في الخادم" });
+  }
+});
+
+// POST /api/products/delete-all — removes every product. Needs the admin password
+// check first (see /api/auth/confirm-admin).
+router.post("/delete-all", requireAdmin, requireDangerConfirm, async (req, res) => {
+  try {
+    const { rowCount } = await pool.query("DELETE FROM products");
+    res.json({ ok: true, deleted: rowCount });
+  } catch (e) {
+    console.error("POST /products/delete-all:", e);
     res.status(500).json({ error: "خطأ في الخادم" });
   }
 });

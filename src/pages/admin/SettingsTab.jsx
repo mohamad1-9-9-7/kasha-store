@@ -4,8 +4,7 @@ import NumberFlow from "@number-flow/react";
 import { IconStar, IconStore, IconTruck, IconPin, IconReceipt, IconShare, IconChart, IconMail, IconDisk, IconLock, IconAlert, IconCog, IconTag } from "./icons";
 import { IPhone, IMail, IWhatsApp, IGift, ITag, IGem, ISearch, IBell, IBox, ICheck } from "../../components/ui/icons";
 import DangerConfirm from "../../components/DangerConfirm";
-import { deleteCategory } from "../../hooks/useCategories";
-import { deleteProduct } from "../../hooks/useProducts";
+import { API_URL, getToken } from "../../api";
 import ShippingZonesEditor from "./ShippingZonesEditor";
 import BackupCard from "./BackupCard";
 import AdminPasswordCard from "./AdminPasswordCard";
@@ -113,16 +112,39 @@ export default function SettingsTab({
   const saveLabel = { saving: "جاري الحفظ…", saved: "تم الحفظ", error: "فشل الحفظ", dirty: "في تغييرات لسا ما انحفظت" }[autoSaveState] || "الحفظ التلقائي شغّال";
   const saveDot = { saving: "#B98A2E", saved: "#3F6E4E", error: "#A8392B", dirty: "#B98A2E" }[autoSaveState] || "#3F6E4E";
 
-  const dangerRow = (title, hint, count, requiredText, run) => (
+  // Uses fetch directly, not apiFetch: apiFetch logs the admin out on 401/403,
+  // and a wrong password here must only show a message.
+  const dangerPost = async (path, body, headers = {}) => {
+    const res = await fetch(`${API_URL}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}`, ...headers },
+      body: JSON.stringify(body || {}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "فشل الحذف");
+    return data;
+  };
+
+  // Bulk delete: the admin password is checked first (confirm-admin), and the
+  // delete itself needs the short-lived token that comes back.
+  const dangerRow = (title, hint, count, endpoint, after) => (
     <Row Icon={IconAlert} title={`${title} (${count})`} hint={hint}>
       <button className="st-btn-danger" disabled={!count} onClick={() => setDangerModal({
         title: `${title} (${count})`,
         message: `${hint}. هذا الإجراء ما فيه تراجع.`,
-        requiredText,
-        onConfirm: async () => {
-          setDangerModal((m) => ({ ...m, busy: true }));
-          try { await run(); setDangerModal(null); alert("تم الحذف"); }
-          catch { setDangerModal((m) => ({ ...m, busy: false })); alert("فشل الحذف"); }
+        passwordMode: true,
+        error: "",
+        onConfirm: async (password) => {
+          setDangerModal((m) => ({ ...m, busy: true, error: "" }));
+          try {
+            const { token } = await dangerPost("/api/auth/confirm-admin", { password });
+            await dangerPost(endpoint, {}, { "x-danger-token": token });
+            await after();
+            setDangerModal(null);
+            alert("تم الحذف");
+          } catch (e) {
+            setDangerModal((m) => ({ ...m, busy: false, error: e.message || "فشل الحذف" }));
+          }
         },
       })}>احذف الكل</button>
     </Row>
@@ -324,10 +346,10 @@ export default function SettingsTab({
       case "security": return <div className="st-embed"><AdminPasswordCard /></div>;
       case "danger":
         return (<>
-          {dangerRow("حذف كل المنتجات", "رح تنحذف كل المنتجات من المتجر نهائياً", products.length, "حذف المنتجات",
-            async () => { await Promise.all(products.map((p) => deleteProduct(p.id))); await refreshProducts(); })}
-          {dangerRow("حذف كل الأقسام", "المنتجات المرتبطة ما رح تظهر بصفحات الأقسام", categories.length, "حذف الأقسام",
-            async () => { await Promise.all(categories.map((c) => deleteCategory(c.id))); await refreshCategories(); })}
+          {dangerRow("حذف كل المنتجات", "رح تنحذف كل المنتجات من المتجر نهائياً", products.length,
+            "/api/products/delete-all", refreshProducts)}
+          {dangerRow("حذف كل الأقسام", "المنتجات المرتبطة ما رح تظهر بصفحات الأقسام", categories.length,
+            "/api/categories/delete-all", refreshCategories)}
         </>);
       default: return null;
     }
@@ -393,9 +415,11 @@ export default function SettingsTab({
         title={dangerModal?.title || ""}
         message={dangerModal?.message || ""}
         requiredText={dangerModal?.requiredText || "حذف"}
+        passwordMode={!!dangerModal?.passwordMode}
+        error={dangerModal?.error || ""}
         busy={!!dangerModal?.busy}
         onCancel={() => !dangerModal?.busy && setDangerModal(null)}
-        onConfirm={() => dangerModal?.onConfirm?.()}
+        onConfirm={(pw) => dangerModal?.onConfirm?.(pw)}
       />
 
       <style>{ST_CSS}</style>

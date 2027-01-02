@@ -41,4 +41,18 @@ function requireAdmin(req, res, next) {
   });
 }
 
-module.exports = { requireAuth, requireAdmin, requireCustomer, verifyToken };
+// Bulk deletes need a short-lived token from POST /api/auth/confirm-admin, which
+// only issues it after the admin password is checked again. Sent in the
+// x-danger-token header. It is not a normal admin token, so it can't be used for
+// anything else.
+function requireDangerConfirm(req, res, next) {
+  try {
+    const payload = verifyToken(String(req.headers["x-danger-token"] || ""));
+    if (payload.role !== "danger-confirm") throw new Error("wrong token");
+    next();
+  } catch {
+    res.status(400).json({ error: "التأكيد انتهى، اكتب كلمة السر من جديد" });
+  }
+}
+
+module.exports = { requireAuth, requireAdmin, requireCustomer, requireDangerConfirm, verifyToken };

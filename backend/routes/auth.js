@@ -2,7 +2,7 @@ const router = require("express").Router();
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 const { pool } = require("../db");
-const { requireAuth } = require("../middleware/auth");
+const { requireAuth, requireAdmin } = require("../middleware/auth");
 const { normalizePhone, isValidPhone } = require("../lib/phone");
 const { sendMail, loadSettings, isConfigured: isMailConfigured } = require("../lib/mailer");
 const { otpEmail } = require("../lib/emailTemplates");
@@ -166,6 +166,22 @@ router.post("/login", async (req, res) => {
     res.json({ token: sign({ id: normPhone, role: "user", name: u.name }), user });
   } catch (e) {
     console.error("login:", e);
+    res.status(500).json({ error: "خطأ في الخادم" });
+  }
+});
+
+// POST /api/auth/confirm-admin { password } — admin only. Checks the admin
+// password again before a bulk delete, and returns a 2-minute token for it.
+router.post("/confirm-admin", requireAdmin, async (req, res) => {
+  try {
+    const password = String(req.body?.password || "");
+    if (!password) return res.status(400).json({ error: "اكتب كلمة السر" });
+    const ok = await bcrypt.compare(password, await getAdminHash());
+    if (!ok) return res.status(400).json({ error: "كلمة السر غير صحيحة" });
+    const token = jwt.sign({ id: "admin", role: "danger-confirm" }, JWT_SECRET, { expiresIn: "2m" });
+    res.json({ token });
+  } catch (e) {
+    console.error("confirm-admin:", e);
     res.status(500).json({ error: "خطأ في الخادم" });
   }
 });

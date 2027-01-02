@@ -1,6 +1,6 @@
 const router = require("express").Router();
 const { pool } = require("../db");
-const { requireAdmin, verifyToken } = require("../middleware/auth");
+const { requireAdmin, requireDangerConfirm, verifyToken } = require("../middleware/auth");
 const { v4: uuidv4 } = require("uuid");
 
 function slugify(s) {
@@ -146,6 +146,18 @@ router.post("/move-products", requireAdmin, async (req, res) => {
     res.json({ ok: true, moved: r.rowCount });
   } catch (e) {
     console.error("POST /categories/move-products:", e);
+    res.status(500).json({ error: "خطأ في الخادم" });
+  }
+});
+
+// POST /api/categories/delete-all — removes every category. Products are kept.
+// Needs the admin password check first (see /api/auth/confirm-admin).
+router.post("/delete-all", requireAdmin, requireDangerConfirm, async (req, res) => {
+  try {
+    const { rowCount } = await pool.query("DELETE FROM categories");
+    res.json({ ok: true, deleted: rowCount });
+  } catch (e) {
+    console.error("POST /categories/delete-all:", e);
     res.status(500).json({ error: "خطأ في الخادم" });
   }
 });
