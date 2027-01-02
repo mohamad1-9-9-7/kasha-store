@@ -9,6 +9,7 @@ import LangToggle from "./LangToggle";
 import ThemeToggle from "./ThemeToggle";
 import { IBag, IBookmark, IUser, ISearch, IWhatsApp } from "./ui/icons";
 import { useSettings } from "../hooks/useSettings";
+import NumberFlow from "@number-flow/react";
 
 const useT = () => {
   const { lang } = useLang();
@@ -44,7 +45,7 @@ export function AnnouncementBar() {
 
 function Count({ n }) {
   if (!n) return null;
-  return <span className="sh-count">{n > 99 ? "99+" : n}</span>;
+  return <span className="sh-count">{n > 99 ? "99+" : <NumberFlow value={n} locales="en-US" />}</span>;
 }
 
 /*

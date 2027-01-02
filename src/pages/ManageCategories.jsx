@@ -1,5 +1,8 @@
 import React, { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext, useSortable, rectSortingStrategy, arrayMove } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { inputBase, focusIn, focusOut, slugify } from "../Theme";
 import {
   useCategories,
@@ -43,6 +46,17 @@ const IconEyeOff = (p) => <svg width={p.size||16} height={p.size||16} viewBox="0
 const IconStar  = (p) => <svg width={p.size||16} height={p.size||16} viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>;
 const IconStarO = (p) => <svg width={p.size||16} height={p.size||16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>;
 
+/* One draggable grid cell. The inner card keeps its own buttons (they still click). */
+function SortableCat({ id, children }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  return (
+    <div ref={setNodeRef} {...attributes} {...listeners}
+      style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.6 : 1, zIndex: isDragging ? 2 : undefined, position: "relative", cursor: "grab", touchAction: "manipulation" }}>
+      {children}
+    </div>
+  );
+}
+
 export default function ManageCategories() {
   const navigate = useNavigate();
   const { categories, loading, refresh } = useCategories();
@@ -72,6 +86,10 @@ export default function ManageCategories() {
 
   const thumbRef  = useRef(null);
   const bannerRef = useRef(null);
+
+  // Drag a card onto another to reorder. Pointer only: the up/down buttons
+  // already cover the keyboard. The distance limit keeps plain clicks working.
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
   const counts = useMemo(() => {
     const map = new Map();
@@ -184,6 +202,19 @@ export default function ManageCategories() {
     [ids[idx], ids[target]] = [ids[target], ids[idx]];
     try {
       await reorderCategories(ids);
+      await refresh();
+    } catch (e) {
+      alert("فشل تغيير الترتيب: " + (e.message || "خطأ"));
+    }
+  };
+
+  const onDragEnd = async ({ active, over }) => {
+    if (!over || active.id === over.id) return;
+    const from = categories.findIndex((c) => c.id === active.id);
+    const to = categories.findIndex((c) => c.id === over.id);
+    if (from < 0 || to < 0) return;
+    try {
+      await reorderCategories(arrayMove(categories.map((c) => c.id), from, to));
       await refresh();
     } catch (e) {
       alert("فشل تغيير الترتيب: " + (e.message || "خطأ"));
@@ -394,13 +425,16 @@ export default function ManageCategories() {
             ) : filtered.length === 0 ? (
               <div style={{ ...S.card, textAlign: "center", padding: 40, color: "var(--text-3)" }}>لا نتائج مطابقة.</div>
             ) : (
+              <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+              <SortableContext items={filtered.map((c) => c.id)} strategy={rectSortingStrategy}>
               <div className="cat-grid">
                 {filtered.map((cat) => {
                   const idx = categories.findIndex(x => x.id === cat.id);
                   const n = counts.get(cat.name) || 0;
                   const active = editId === cat.id;
                   return (
-                    <div key={cat.id} className={`cat-card${active ? " active" : ""}${cat.hidden ? " off" : ""}`}>
+                    <SortableCat key={cat.id} id={cat.id}>
+                    <div className={`cat-card${active ? " active" : ""}${cat.hidden ? " off" : ""}`}>
                       <div className="cat-cover">
                         {cat.image ? (
                           <img src={cldOptimize(cat.image, { w: 600 })} alt="" onError={e => { e.currentTarget.style.display = "none"; e.currentTarget.nextSibling.style.display = "flex"; }} />
@@ -447,9 +481,12 @@ export default function ManageCategories() {
                         <button className="cat-btn danger" style={{ marginTop: 6, width: "100%" }} onClick={() => tryDelete(cat)}>حذف</button>
                       </div>
                     </div>
+                    </SortableCat>
                   );
                 })}
               </div>
+              </SortableContext>
+              </DndContext>
             )}
           </section>
         </div>

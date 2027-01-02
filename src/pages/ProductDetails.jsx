@@ -21,6 +21,7 @@ import StockAlertBox from "../components/StockAlertBox";
 import { addRecentlyViewed } from "../utils/recentlyViewed";
 import { isValidPaymentLink } from "../utils/paymentLink";
 import { useSettings } from "../hooks/useSettings";
+import FlowPrice from "../components/FlowPrice";
 
 export default function ProductDetails() {
   const { id } = useParams();
@@ -346,7 +347,7 @@ export default function ProductDetails() {
 
             {/* السعر */}
             <div className="pd-price">
-              <b className={pct ? "is-sale" : ""}>{fmtPrice(finalPrice)}</b>
+              <b className={pct ? "is-sale" : ""}><FlowPrice value={priceVat(finalPrice)} /></b>
               {variantPriceAdj > 0 && (
                 <span style={{ fontSize: 13, color: "var(--ok)", fontWeight: 600 }}>+{fmtPrice(variantPriceAdj)}</span>
               )}

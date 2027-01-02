@@ -5,6 +5,8 @@ import { shadow, r, inputBase, btnPrimary, focusIn, focusOut, fmt } from "../../
 import { IconHome, IconFolder, IconTag, IconStar, IconCart, IconCog, IconBox, IconPlus, IconDownload, IconTicket, IconUsers, IconBell, IconStore, IconTruck, IconPin, IconReceipt, IconShare, IconChart, IconMail, IconDisk, IconLock, IconAlert } from "./icons";
 import { STATUSES } from "./shared";
 import { PageHead, Panel, Empty, Badge } from "./ui";
+import NumberFlow from "@number-flow/react";
+import FlowPrice from "../../components/FlowPrice";
 
 /* تبويب الرئيسية — إحصاءات، مهام اليوم، إيرادات الأسبوع، آخر الطلبات */
 export default function HomeTab({ orders, products, categories, settings, setTab }) {
@@ -91,10 +93,10 @@ export default function HomeTab({ orders, products, categories, settings, setTab
     const aov = (l) => (l.length ? rev(l) / l.length : 0);
     const spark = (fn) => buckets(live, 30, 8, fn).map((d) => d.v);
     return [
-      { label: "المبيعات", val: fmt(rev(cur)), change: pctChange(rev(cur), rev(prev)), sub: "مقارنة بالـ 30 يوم اللي قبل", spark: spark(total), kind: "area" },
+      { label: "المبيعات", val: fmt(rev(cur)), money: rev(cur), change: pctChange(rev(cur), rev(prev)), sub: "مقارنة بالـ 30 يوم اللي قبل", spark: spark(total), kind: "area" },
       { label: "الطلبات", val: cur.length, change: pctChange(cur.length, prev.length), sub: stats.newOrders ? `${stats.newOrders} بانتظار التجهيز` : "ما في طلب معلّق", spark: spark(() => 1), kind: "bars" },
       { label: "الزباين", val: people(cur), change: pctChange(people(cur), people(prev)), sub: `${returning}% رجعوا اشتروا`, spark: spark(() => 1), kind: "dash" },
-      { label: "متوسط الطلب", val: aov(cur) ? fmt(aov(cur)) : "—", change: pctChange(aov(cur), aov(prev)), sub: "آخر 30 يوم", spark: spark(total).map((v, i, a) => v / Math.max(1, a.length)), kind: "flat" },
+      { label: "متوسط الطلب", val: aov(cur) ? fmt(aov(cur)) : "—", money: aov(cur) || null, change: pctChange(aov(cur), aov(prev)), sub: "آخر 30 يوم", spark: spark(total).map((v, i, a) => v / Math.max(1, a.length)), kind: "flat" },
     ];
   }, [orders, stats.newOrders]);
 
@@ -158,9 +160,13 @@ export default function HomeTab({ orders, products, categories, settings, setTab
             <div className="hm-kpi-top">
               <div>
                 <div className="a-stat-label">{k.label}</div>
-                <div className="a-stat-value">{k.val}</div>
+                <div className="a-stat-value">
+                  {k.money != null ? <FlowPrice value={k.money} />
+                    : typeof k.val === "number" ? <NumberFlow value={k.val} locales="en-US" />
+                    : k.val}
+                </div>
               </div>
-              {k.change != null && <span className="hm-chg">{k.change >= 0 ? "+" : ""}{k.change.toFixed(1)}%</span>}
+              {k.change != null && <span className="hm-chg"><NumberFlow value={k.change} format={{ signDisplay: "exceptZero", minimumFractionDigits: 1, maximumFractionDigits: 1 }} locales="en-US" />%</span>}
             </div>
             <div className="hm-kpi-bot">
               <span className="a-stat-sub">{k.sub}</span>

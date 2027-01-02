@@ -2,6 +2,8 @@
 import { NavLink, useLocation } from "react-router-dom";
 import { CartContext } from "../context/CartContext";
 import { useLang } from "../context/LanguageContext";
+import NumberFlow from "@number-flow/react";
+import { motion } from "motion/react";
 
 // Hide on these routes: admin pages, auth pages, checkout flow
 const HIDDEN_PREFIXES = [
@@ -69,6 +71,7 @@ export default function MobileBottomNav() {
                 to={it.to === "/category" ? "/home#categories" : it.to}
                 className={`kx-bn-item${active ? " is-active" : ""}`}
               >
+                {active && <motion.span layoutId="kx-bn-dot" className="kx-bn-dot" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
                 <span className="kx-bn-icon"><it.Icon /></span>
                 <span className="kx-bn-label">{it.label}</span>
               </NavLink>
@@ -80,9 +83,10 @@ export default function MobileBottomNav() {
               to={it.to}
               className={({ isActive }) => `kx-bn-item${isActive || active ? " is-active" : ""}`}
             >
+              {active && <motion.span layoutId="kx-bn-dot" className="kx-bn-dot" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
               <span className="kx-bn-icon">
                 <it.Icon />
-                {it.badge > 0 && <span className="kx-bn-badge">{it.badge > 99 ? "99+" : it.badge}</span>}
+                {it.badge > 0 && <span className="kx-bn-badge">{it.badge > 99 ? "99+" : <NumberFlow value={it.badge} locales="en-US" />}</span>}
               </span>
               <span className="kx-bn-label">{it.label}</span>
             </NavLink>
@@ -111,7 +115,7 @@ export default function MobileBottomNav() {
           .kx-bottom-nav-spacer { display: block; height: calc(68px + env(safe-area-inset-bottom)); }
         }
         .kx-bn-item {
-          flex: 1;
+          position: relative; flex: 1;
           display: flex;
           flex-direction: column;
           align-items: center;
@@ -128,6 +132,7 @@ export default function MobileBottomNav() {
         }
         .kx-bn-item:active { transform: scale(0.95); }
         .kx-bn-item.is-active { color: var(--accent); font-weight: 600; }
+        .kx-bn-dot { position: absolute; top: 0; left: 50%; width: 22px; height: 2px; margin-inline-start: -11px; border-radius: 2px; background: var(--accent); }
         .kx-bn-icon {
           position: relative;
           display: inline-flex;

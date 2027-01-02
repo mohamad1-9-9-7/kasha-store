@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useId } from "react";
+import { motion } from "motion/react";
 
 /*
  * Shared admin building blocks, in the "settings console" look:
@@ -53,11 +54,13 @@ export function Row({ Icon, title, hint, children }) {
 }
 
 export function Tabs({ tabs, value, onChange }) {
+  const uid = useId(); // unique per Tabs instance, so two tab bars never share an underline
   return (
     <div className="a-tabs" role="tablist">
       {tabs.map(([k, label, count]) => (
         <button key={k} role="tab" aria-selected={value === k} className={value === k ? "is-on" : ""} onClick={() => onChange(k)}>
           {label}{count != null && <span className="a-tab-count">{count}</span>}
+          {value === k && <motion.span layoutId={`a-tab-bar-${uid}`} className="a-tab-bar" transition={{ type: "spring", stiffness: 500, damping: 42 }} />}
         </button>
       ))}
     </div>
@@ -101,8 +104,10 @@ export const ADMIN_UI_CSS = `
 
 .a-tabs { display: flex; gap: 26px; border-bottom: 1px solid var(--line); margin: 0 0 20px; overflow-x: auto; scrollbar-width: none; }
 .a-tabs button { background: none; border: none; padding: 0 0 12px; font-family: inherit; font-size: 14px; font-weight: 600; color: var(--text-3); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; transition: color .15s, border-color .15s; }
+.a-tabs button { position: relative; }
 .a-tabs button:hover { color: var(--text); }
-.a-tabs button.is-on { color: var(--text); border-bottom-color: var(--text); }
+.a-tabs button.is-on { color: var(--text); }
+.a-tab-bar { position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; background: var(--text); border-radius: 2px; }
 .a-tab-count { font-size: 11px; font-weight: 500; background: var(--surface-2); color: var(--text-2); border-radius: 999px; padding: 1px 7px; }
 .a-tabs button.is-on .a-tab-count { background: var(--ink); color: var(--on-ink); }
 

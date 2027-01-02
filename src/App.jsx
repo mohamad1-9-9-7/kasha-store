@@ -6,6 +6,7 @@ import { ChromeStyles, SiteFooter } from "./components/SiteChrome";
 import AdminMobileNav from "./components/AdminMobileNav";
 import ExitIntentPopup from "./components/ExitIntentPopup";
 import { useSettings } from "./hooks/useSettings";
+import { MotionConfig, motion } from "motion/react";
 
 // Eager: pages that load on first paint (homepage + most-visited storefront pages)
 import HomePage from "./pages/HomePage";
@@ -98,9 +99,14 @@ function App() {
   }
 
   return (
-    <>
+    // reducedMotion="user": every motion.* animation in the app turns off for people who asked for less motion.
+    <MotionConfig reducedMotion="user">
       <AnalyticsPixels />
       <Suspense fallback={<RouteFallback />}>
+        {/* Soft fade between pages. Keyed by the first path segment, so moving between
+            products (/product/1 → /product/2) does not remount the page. Opacity only:
+            a transform here would trap fixed-position popups inside the page. */}
+        <motion.div key={pathname.split("/")[1] || "home"} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}>
         <Routes>
           <Route path="/" element={<Navigate to="/home" replace />} />
           <Route path="/user-login" element={isAdmin ? <Navigate to="/admin-dashboard" replace /> : (user && localStorage.getItem("token")) ? <Navigate to="/profile" replace /> : <AuthPage mode="login" />} />
@@ -137,6 +143,7 @@ function App() {
 
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </motion.div>
         {showFooter && <SiteFooter />}
       </Suspense>
       <MobileBottomNav />
@@ -144,7 +151,7 @@ function App() {
       <AdminMobileNav />
       {/* Storefront marketing only: the admin never sees the discount popup. */}
       {!isAdminPath && <ExitIntentPopup />}
-    </>
+    </MotionConfig>
   );
 }
 
