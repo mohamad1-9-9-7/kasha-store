@@ -11,6 +11,11 @@ import { getRecentlyViewed } from "../utils/recentlyViewed";
 import { cldOptimize, realImages, isPlaceholderImg } from "../utils/cloudinary";
 import HeroSlider from "../components/HeroSlider";
 import { motion } from "motion/react";
+import FlashSaleBanner from "../components/FlashSaleBanner";
+import ProductCard, { ProductGrid } from "../components/ProductCard";
+import { AnnouncementBar, SiteHeader, SiteFooter } from "../components/SiteChrome";
+import { IGem } from "../components/ui/icons";
+import { PERK_ICONS, perksFrom } from "../content/homePerks";
 
 // Each home section rises and fades in once, as it scrolls into view.
 const revealSec = {
@@ -19,11 +24,6 @@ const revealSec = {
   viewport: { once: true, amount: 0.15 },
   transition: { duration: 0.6, ease: [0.22, 1, 0.36, 1] },
 };
-import FlashSaleBanner from "../components/FlashSaleBanner";
-import ProductCard, { ProductGrid } from "../components/ProductCard";
-import { AnnouncementBar, SiteHeader, SiteFooter } from "../components/SiteChrome";
-import { IGem } from "../components/ui/icons";
-import { PERK_ICONS, perksFrom } from "../content/homePerks";
 
 // Same tiers as the bundle page.
 const BUNDLE_TIERS = [["2", 10], ["3", 15], ["4", 20]];
