@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { motion } from "motion/react";
 import AdminNotificationBell from "./AdminNotificationBell";
 import { apiFetch } from "../api";
 import { ADMIN_UI_CSS, PageHead } from "../pages/admin/ui";
@@ -127,7 +128,9 @@ export default function AdminLayout({ title, desc, actions, children, activeTab 
           font-family: inherit; transition: background .15s, color .15s;
         }
         .adm-side-item:hover { background: var(--surface-2); }
-        .adm-side-item.active { background: var(--tint); font-weight: 600; }
+        .adm-side-item { position: relative; isolation: isolate; }
+        .adm-side-item.active { font-weight: 600; }
+        .adm-side-pill { position: absolute; inset: 0; background: var(--tint); border-radius: 3px; z-index: -1; }
         .adm-side-icon { display: flex; color: var(--text-2); }
         .adm-side-item.active .adm-side-icon { color: var(--text); }
         .adm-side-badge { margin-inline-start: auto; background: var(--ink); color: var(--on-ink); font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 999px; }
@@ -149,7 +152,8 @@ export default function AdminLayout({ title, desc, actions, children, activeTab 
         }
         .adm-top-icon:hover { border-color: var(--line-strong); }
         .adm-burger { display: none; }
-        .adm-content { flex: 1; padding: 32px clamp(16px, 3vw, 40px) 64px; max-width: 1320px; width: 100%; margin: 0 auto; animation: tabIn .3s var(--ease) both; }
+        .adm-content { flex: 1; padding: 32px clamp(16px, 3vw, 40px) 64px; max-width: 1320px; width: 100%; margin: 0 auto; }
+        .adm-page { animation: tabIn .3s var(--ease) both; }
         @keyframes tabIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:none} }
         .adm-side-backdrop { display: none; }
 
@@ -186,6 +190,7 @@ export default function AdminLayout({ title, desc, actions, children, activeTab 
                 <button key={t.key}
                   className={`adm-side-item ${isActive ? "active" : ""}`}
                   onClick={() => goToTab(t.key)}>
+                  {isActive && <motion.span layoutId="adm-side-pill" className="adm-side-pill" transition={{ type: "spring", stiffness: 420, damping: 38 }} />}
                   <span className="adm-side-icon"><t.Icon /></span>
                   <span>{t.label}</span>
                 </button>
@@ -202,6 +207,7 @@ export default function AdminLayout({ title, desc, actions, children, activeTab 
                 <Link key={q.to} to={q.to}
                   className={`adm-side-item ${isActive ? "active" : ""}`}
                   onClick={() => setSidebarOpen(false)}>
+                  {isActive && <motion.span layoutId="adm-side-pill" className="adm-side-pill" transition={{ type: "spring", stiffness: 420, damping: 38 }} />}
                   <span className="adm-side-icon"><q.Icon /></span>
                   <span>{q.label}</span>
                   {badge > 0 && <span className="adm-side-badge">{badge}</span>}
@@ -247,7 +253,7 @@ export default function AdminLayout({ title, desc, actions, children, activeTab 
               const head = title ? [title, desc] : TAB_HEAD[currentInternalTab];
               return head ? <PageHead title={head[0]} desc={head[1]} actions={actions} /> : null;
             })()}
-            {children}
+            <div key={`${location.pathname}${location.search}`} className="adm-page">{children}</div>
           </main>
         </div>
       </div>

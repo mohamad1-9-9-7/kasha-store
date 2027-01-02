@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { CartContext, lineKey } from "../context/CartContext";
 import { apiFetch } from "../api";
 import { C, shadow, inputBase, focusIn, focusOut, safeParse, fmt, fmtPrice, prodName } from "../Theme";
+import FlowPrice from "../components/FlowPrice";
 import MiniNav from "../components/MiniNav";
 import { useToast } from "../context/ToastContext";
 import { useLang } from "../context/LanguageContext";
@@ -694,7 +695,7 @@ export default function CartPage() {
               <div style={S.card}>
                 <h3 style={{ fontWeight: 600, fontSize: 16, color: "var(--text)", marginBottom: 16 }}>{t("cart_summary")}</h3>
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10, color: "var(--text-2)", fontSize: 14 }}>
-                  <span>{t("cart_subtotal")}</span><span>{fmt(subtotal)}</span>
+                  <span>{t("cart_subtotal")}</span><span><FlowPrice value={subtotal} /></span>
                 </div>
                 {couponDiscount > 0 && (
                   <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10, color: "var(--ok)", fontSize: 14, fontWeight: 600 }}>
@@ -726,7 +727,7 @@ export default function CartPage() {
                 <div style={{ height: 1, background: "var(--surface-2)", margin: "12px 0" }} />
                 <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 600, fontSize: 20, color: "var(--text)" }}>
                   <span>{t("cart_total")}</span>
-                  <span>{fmt(isFreeShip ? grandTotal : grandTotal + dynamicShippingFee)}</span>
+                  <span><FlowPrice value={isFreeShip ? grandTotal : grandTotal + dynamicShippingFee} /></span>
                 </div>
                 {shipCalc.zone && totalWeight > 0 && (
                   <div style={{ fontSize: 11, color: "var(--text-3)", marginTop: 4, textAlign: "center" }}>

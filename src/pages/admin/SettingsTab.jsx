@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from "react";
+import { motion, MotionConfig } from "motion/react";
+import NumberFlow from "@number-flow/react";
 import { IconStar, IconStore, IconTruck, IconPin, IconReceipt, IconShare, IconChart, IconMail, IconDisk, IconLock, IconAlert, IconCog, IconTag } from "./icons";
 import { IPhone, IMail, IWhatsApp, IGift, ITag, IGem, ISearch, IBell, IBox, ICheck } from "../../components/ui/icons";
 import DangerConfirm from "../../components/DangerConfirm";
@@ -20,10 +22,16 @@ import HomeSettings from "./HomeSettings";
  * setup wizard use them too).
  */
 
+/* ── motion ── one easing curve for the whole page (ease-out, no bounce) ── */
+const EASE = [0.22, 1, 0.36, 1];
+const rowsIn = { hidden: {}, show: { transition: { staggerChildren: 0.04, delayChildren: 0.04 } } };
+const rowIn = { hidden: { opacity: 0, y: 10 }, show: { opacity: 1, y: 0, transition: { duration: 0.35, ease: EASE } } };
+const fmt2 = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+
 /* ── small building blocks ── */
 function Row({ Icon, title, hint, children, wide }) {
   return (
-    <div className={`st-row${wide ? " is-wide" : ""}`}>
+    <motion.div variants={rowIn} className={`st-row${wide ? " is-wide" : ""}`}>
       <div className="st-row-label">
         {Icon && <span className="st-row-ic"><Icon size={18} /></span>}
         <div>
@@ -32,7 +40,7 @@ function Row({ Icon, title, hint, children, wide }) {
         </div>
       </div>
       <div className="st-row-ctrl">{children}</div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -191,8 +199,8 @@ export default function SettingsTab({
               <Note>
                 مثال: منتج بـ 100 درهم ←{" "}
                 {settings.vatIncluded
-                  ? `منها ${((100 * p) / (100 + p)).toFixed(2)} درهم ضريبة`
-                  : `100 + ${p.toFixed ? p.toFixed(2) : p} ضريبة = ${(100 + p).toFixed(2)} درهم`}
+                  ? <>منها <NumberFlow value={(100 * p) / (100 + p)} format={fmt2} locales="en-US" /> درهم ضريبة</>
+                  : <>100 + <NumberFlow value={p} format={fmt2} locales="en-US" /> ضريبة = <NumberFlow value={100 + p} format={fmt2} locales="en-US" /> درهم</>}
               </Note>
             </div>
           </>);
@@ -227,7 +235,7 @@ export default function SettingsTab({
             <Row Icon={IGift} title="قيمة الخصم" hint="الخصم مقابل نقاط الاستبدال">
               <Input type="number" min="0" step="0.5" suffix="درهم" value={settings.pointsRedeemValue ?? 10} onChange={setVal("pointsRedeemValue", num)} />
             </Row>
-            <Note>طلب بـ 150 درهم بيربح {Math.floor(150 * (settings.pointsPerAED || 0))} نقطة · كل {settings.pointsRedeemRate || 0} نقطة = {settings.pointsRedeemValue || 0} درهم خصم</Note>
+            <Note>طلب بـ 150 درهم بيربح <NumberFlow value={Math.floor(150 * (settings.pointsPerAED || 0))} locales="en-US" /> نقطة · كل {settings.pointsRedeemRate || 0} نقطة = {settings.pointsRedeemValue || 0} درهم خصم</Note>
           </div>
           <Row Icon={IGift} title="ادعُ صديق" hint="الصديق وصاحب الدعوة بياخدوا نقاط لما يوصل أول طلب للصديق">
             <Switch checked={settings.referralEnabled !== false} onChange={set("referralEnabled")} label={["مفعّل", "متوقف"]} />
@@ -326,7 +334,7 @@ export default function SettingsTab({
   };
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       <div className="st">
         {/* ── side list ── */}
         <aside className="st-nav">
@@ -341,6 +349,7 @@ export default function SettingsTab({
             return (
               <button key={s.id} className={`st-item${s.id === sec.id ? " is-on" : ""}${s.danger ? " is-danger" : ""}`}
                 onClick={() => { setActive(s.id); window.scrollTo({ top: 0, behavior: "smooth" }); }}>
+                {s.id === sec.id && <motion.span layoutId="st-nav-pill" className="st-pill" transition={{ type: "spring", stiffness: 420, damping: 38 }} />}
                 <Ic size={17} /><span>{s.label}</span>
               </button>
             );
@@ -350,9 +359,9 @@ export default function SettingsTab({
         </aside>
 
         {/* ── content ── */}
-        <section className="st-main" key={sec.id}>
+        <motion.section className="st-main" key={sec.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: EASE }}>
           <div className="st-status">
-            <span className="st-status-dot" style={{ background: saveDot }} />
+            <motion.span className="st-status-dot" animate={{ backgroundColor: saveDot }} transition={{ duration: 0.35, ease: EASE }} />
             <div style={{ flex: 1 }}>
               <div className="st-status-title">{saveLabel}</div>
               <div className="st-status-sub">كل تغيير بينحفظ لحاله بعد ثانية.</div>
@@ -367,13 +376,16 @@ export default function SettingsTab({
             <div className="st-tabs" role="tablist">
               {sec.tabs.map(([k, l]) => (
                 <button key={k} role="tab" aria-selected={curTab === k} className={curTab === k ? "is-on" : ""}
-                  onClick={() => setTab((t) => ({ ...t, [sec.id]: k }))}>{l}</button>
+                  onClick={() => setTab((t) => ({ ...t, [sec.id]: k }))}>
+                  {l}
+                  {curTab === k && <motion.span layoutId="st-tab-bar" className="st-tab-bar" transition={{ type: "spring", stiffness: 500, damping: 42 }} />}
+                </button>
               ))}
             </div>
           )}
 
-          <div className="st-rows" key={curTab}>{body()}</div>
-        </section>
+          <motion.div className="st-rows" key={`${sec.id}-${curTab}`} initial="hidden" animate="show" variants={rowsIn}>{body()}</motion.div>
+        </motion.section>
       </div>
 
       <DangerConfirm
@@ -387,7 +399,7 @@ export default function SettingsTab({
       />
 
       <style>{ST_CSS}</style>
-    </>
+    </MotionConfig>
   );
 }
 
@@ -395,7 +407,7 @@ export default function SettingsTab({
 const ILockLike = (p) => <IconLock {...p} />;
 
 const ST_CSS = `
-.st { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 0; align-items: start; background: #fff; border: 1px solid #ECE9E4; border-radius: 3px; overflow: hidden; min-height: 70vh; animation: fadeUp .35s ease both; font-family: var(--font-body); }
+.st { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 0; align-items: start; background: #fff; border: 1px solid #ECE9E4; border-radius: 3px; overflow: hidden; min-height: 70vh; animation: fadeUp .35s cubic-bezier(.22,1,.36,1) both; font-family: var(--font-body); }
 .st-nav { position: sticky; top: 0; align-self: stretch; border-inline-end: 1px solid #ECE9E4; padding: 16px 12px; display: flex; flex-direction: column; gap: 2px; background: #fff; }
 .st-search { display: flex; align-items: center; gap: 8px; background: #F6F5F2; border: 1px solid #ECE9E4; border-radius: 3px; padding: 0 10px; color: #8A857D; margin-bottom: 10px; }
 .st-search input { flex: 1; border: none; background: transparent; outline: none; padding: 9px 0; font-size: 13px; font-family: inherit; color: #141414; }
@@ -404,14 +416,16 @@ const ST_CSS = `
 .st-item { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 12px; border: none; background: transparent; border-radius: 3px; cursor: pointer; font-family: inherit; font-size: 14px; color: #2B2926; text-align: start; transition: background .15s; }
 .st-item svg { color: #6B665F; flex-shrink: 0; }
 .st-item:hover { background: #F6F5F2; }
-.st-item.is-on { background: #F0EEEA; color: #141414; font-weight: 600; }
+.st-item { position: relative; isolation: isolate; }
+.st-item.is-on { color: #141414; font-weight: 600; }
 .st-item.is-on svg { color: #141414; }
+.st-pill { position: absolute; inset: 0; background: #F0EEEA; border-radius: 3px; z-index: -1; }
 .st-item.is-danger, .st-item.is-danger svg { color: #A8392B; }
 .st-empty { font-size: 12px; color: #A19B92; padding: 8px 12px; }
 .st-wizard { margin-top: auto; display: flex; align-items: center; gap: 8px; justify-content: center; padding: 10px; border: 1px dashed #D9D4CC; background: transparent; border-radius: 3px; font-family: inherit; font-size: 12px; color: #6B665F; cursor: pointer; margin-top: 20px; }
 .st-wizard:hover { border-color: #141414; color: #141414; }
 
-.st-main { padding: 24px clamp(20px, 3vw, 40px) 48px; animation: fadeIn .25s ease both; min-width: 0; }
+.st-main { padding: 24px clamp(20px, 3vw, 40px) 48px; min-width: 0; }
 .st-status { display: flex; align-items: center; gap: 14px; border: 1px solid #ECE9E4; border-radius: 3px; padding: 14px 18px; background: #FBFAF8; }
 .st-status-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 0 4px rgba(0,0,0,.04); }
 .st-status-title { font-size: 14px; font-weight: 600; color: #141414; }
@@ -423,11 +437,12 @@ const ST_CSS = `
 .st-h1.is-danger { color: #A8392B; }
 .st-desc { font-size: 14px; color: #8A857D; margin: 0 0 8px; }
 .st-tabs { display: flex; gap: 28px; border-bottom: 1px solid #ECE9E4; margin: 24px 0 4px; overflow-x: auto; scrollbar-width: none; }
-.st-tabs button { background: none; border: none; padding: 0 0 12px; font-family: inherit; font-size: 14px; font-weight: 600; color: #A19B92; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; transition: color .15s, border-color .15s; }
+.st-tabs button { position: relative; background: none; border: none; padding: 0 0 12px; font-family: inherit; font-size: 14px; font-weight: 600; color: #A19B92; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; transition: color .2s cubic-bezier(.22,1,.36,1); }
 .st-tabs button:hover { color: #141414; }
-.st-tabs button.is-on { color: #141414; border-bottom-color: #141414; }
+.st-tabs button.is-on { color: #141414; }
+.st-tab-bar { position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; background: #141414; border-radius: 2px; }
 
-.st-rows { max-width: 820px; animation: fadeIn .2s ease both; }
+.st-rows { max-width: 820px; }
 .st-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: center; padding: 22px 0; border-bottom: 1px solid #F0EEEA; }
 .st-row:last-child { border-bottom: none; }
 .st-row-label { display: flex; gap: 12px; align-items: flex-start; }
@@ -447,8 +462,8 @@ const ST_CSS = `
 
 .st-switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
 .st-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
-.st-switch-track { width: 40px; height: 22px; border-radius: 999px; background: #DAD5CD; position: relative; transition: background .2s; flex-shrink: 0; }
-.st-switch-dot { position: absolute; top: 3px; inset-inline-start: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .2s; }
+.st-switch-track { width: 40px; height: 22px; border-radius: 999px; background: #DAD5CD; position: relative; transition: background .3s cubic-bezier(.22,1,.36,1); flex-shrink: 0; }
+.st-switch-dot { position: absolute; top: 3px; inset-inline-start: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .45s cubic-bezier(.34,1.56,.64,1); }
 .st-switch input:checked + .st-switch-track { background: #141414; }
 .st-switch input:checked + .st-switch-track .st-switch-dot { transform: translateX(18px); }
 [dir="rtl"] .st-switch input:checked + .st-switch-track .st-switch-dot, .st[dir="rtl"] .st-switch input:checked + .st-switch-track .st-switch-dot { transform: translateX(-18px); }

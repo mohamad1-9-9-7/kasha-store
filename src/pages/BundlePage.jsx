@@ -14,6 +14,7 @@ import InvoiceModal from "../components/InvoiceModal";
 import { IBox, IBag, ICheck } from "../components/ui/icons";
 import { isPlaceholderImg } from "../utils/cloudinary";
 import { computeTotals } from "../utils/pricing";
+import FlowPrice from "../components/FlowPrice";
 import { parseZones } from "../utils/shipping";
 
 /* ── بيانات الإمارات ── */
@@ -277,7 +278,7 @@ export default function BundlePage() {
           </div>
           {bundle.length > 0 && (
             <div style={{ textAlign: "end" }}>
-              <div style={{ fontWeight: 600, fontSize: 18, color: "var(--text)" }}>{fmt(grandTotal)}</div>
+              <div style={{ fontWeight: 600, fontSize: 18, color: "var(--text)" }}><FlowPrice value={grandTotal} /></div>
               {discountAmt > 0 && <div style={{ fontSize: 12, color: "var(--accent)", fontWeight: 600 }}>
                 {isAr ? `وفّرت ${fmt(discountAmt)}` : `You save ${fmt(discountAmt)}`}
               </div>}
@@ -495,7 +496,7 @@ export default function BundlePage() {
                 <div style={{ height: 1, background: "var(--surface-2)", margin: "12px 0" }} />
                 <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 600, fontSize: 20, color: "var(--text)" }}>
                   <span>{isAr ? "الإجمالي" : "Total"}</span>
-                  <span>{fmt(grandTotal)}</span>
+                  <span><FlowPrice value={grandTotal} /></span>
                 </div>
                 {discountAmt > 0 && (
                   <div style={{ marginTop: 10, background: "var(--ok-bg)", borderRadius: "var(--radius)", padding: "8px 12px", fontSize: 13, color: "var(--ok)", fontWeight: 600, textAlign: "center" }}>{isAr ? `وفّرت ${fmt(discountAmt)}!` : `You saved ${fmt(discountAmt)}!`}
