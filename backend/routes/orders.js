@@ -16,7 +16,7 @@ const { lockOpenShare, ownerView } = require("../lib/sharedCart");
 const { unitPriceWithOptions } = require("../lib/variantPrice");
 const {
   findOrderRow, restoreStockForOrder, deductStockForOrder,
-  reverseAccountingForOrder, reapplyAccountingForOrder,
+  reverseAccountingForOrder, reapplyAccountingForOrder, applyLoyaltyForOrder,
 } = require("../lib/orderLifecycle");
 
 // Per-IP cap on order creation to prevent bot floods (real shoppers rarely place >10 orders/15min)
@@ -247,7 +247,8 @@ router.post("/", createOrderLimiter, async (req, res) => {
         "SELECT data FROM products WHERE id = $1 FOR UPDATE",
         [pid]
       );
-      if (!rows.length) {
+      // A hidden product is off the storefront, so it can't be ordered either.
+      if (!rows.length || rows[0].data?.hidden) {
         await client.query("ROLLBACK");
         return res.status(404).json({ error: `منتج غير موجود: ${it.name || pid}` });
       }
@@ -455,6 +456,20 @@ router.post("/", createOrderLimiter, async (req, res) => {
         await client.query("ROLLBACK");
         return res.status(400).json({ error: "موعد التوصيل غير متاح" });
       }
+      // The date must be inside the window /api/delivery/slots shows (Dubai time),
+      // and today's slot must still be ahead of the cutoff.
+      const dubai = new Date(Date.now() + 4 * 3600_000);
+      const todayKey = dubai.toISOString().slice(0, 10);
+      const lastDay = new Date(dubai);
+      lastDay.setUTCDate(lastDay.getUTCDate() + Math.max(1, Math.min(14, Number(settings.deliveryDaysAhead) || 7)) - 1);
+      const lastKey = lastDay.toISOString().slice(0, 10);
+      const curHour = dubai.getUTCHours() + dubai.getUTCMinutes() / 60;
+      const cutoff = Number(settings.deliveryCutoffHours) || 2;
+      const tooLate = deliveryDate === todayKey && curHour + cutoff >= picked.startHour;
+      if (deliveryDate < todayKey || deliveryDate > lastKey || tooLate) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "هذا الموعد ما عاد متاح، اختار وقت ثاني" });
+      }
       // Capacity check. The advisory lock makes concurrent orders for the same
       // slot wait for each other; a plain COUNT under READ COMMITTED does not.
       // Canceled orders don't take a slot.
@@ -568,6 +583,8 @@ router.post("/:id/mark-paid", requireAdmin, async (req, res) => {
         amountPaid: Number(o.totals?.grandTotal) || 0,
       },
     };
+    // The order is live (not canceled), so its loyalty points are taken now.
+    updated = await applyLoyaltyForOrder(client, updated);
     await client.query("UPDATE orders SET data = $1 WHERE id = $2", [updated, row.id]);
     await client.query("COMMIT");
   } catch (e) {
@@ -621,6 +638,8 @@ router.put("/:id", requireAdmin, async (req, res) => {
       // رجّعوه من الإلغاء → اخصم المخزون + اعد تطبيق الكوبون والنقاط
       updated = await deductStockForOrder(client, updated);
       updated = await reapplyAccountingForOrder(client, updated);
+      // A card order paid while canceled (PAID_AFTER_CANCEL) never took its points; take them now.
+      if (/^PAID/.test(updated.payment?.status || "")) updated = await applyLoyaltyForOrder(client, updated);
     }
 
     // First delivered order of an invited friend → both get referral points

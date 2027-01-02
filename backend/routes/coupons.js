@@ -65,7 +65,9 @@ router.post("/", requireAdmin, async (req, res) => {
     const problem = couponProblem(coupon);
     if (problem) return res.status(400).json({ error: problem });
     await pool.query(
-      "INSERT INTO coupons (id, data) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET data = $2",
+      // Saving a coupon must never reset its usage count. Only orders change it.
+      `INSERT INTO coupons (id, data) VALUES ($1, $2::jsonb)
+         ON CONFLICT (id) DO UPDATE SET data = $2::jsonb || jsonb_build_object('uses', COALESCE(coupons.data->'uses', '0'::jsonb))`,
       [id, { ...coupon, code: id }]
     );
     res.json({ ...coupon, code: id });

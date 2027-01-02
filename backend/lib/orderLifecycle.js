@@ -64,8 +64,9 @@ async function deductStockForOrder(client, order) {
     if (!rows.length) continue;
     const prod = rows[0].data;
     if (Number.isFinite(prod.stock)) {
-      const newStock = Math.max(0, prod.stock - qty);
-      const updated = { ...prod, stock: newStock };
+      // Refuse instead of clamping at 0: a silent clamp hides an oversell.
+      if (prod.stock < qty) throw bizError(`المخزون غير كافٍ لـ "${prod.name}" (المتاح: ${prod.stock})`);
+      const updated = { ...prod, stock: prod.stock - qty };
       await client.query("UPDATE products SET data = $1 WHERE id = $2", [updated, pid]);
     }
   }

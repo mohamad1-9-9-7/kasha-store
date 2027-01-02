@@ -141,6 +141,8 @@ const DEFAULTS = {
   homeShowBundle: true,
   homeShowNew: true,
   homeShowRecent: true,
+  showBundles: false,   // الباقات: بانر الرئيسية، شريحة الهيرو، روابط الموقع. مخفية افتراضياً
+  showLoyalty: false,   // نقاط الولاء: ترى في الحساب والسلة والباقة. مخفية افتراضياً (الحساب يستمر)
 
   // ── طرق الدفع ──
   cashEnabled: true,
@@ -180,7 +182,7 @@ const FIELD_TYPES = {
   cashEnabled: "bool", bankEnabled: "bool", bankDetails: "string",
   homeHeroTitle: "string", homeHeroTitleEn: "string", homeHeroText: "string", homeHeroTextEn: "string",
   homeHeroImage: "string", homeHeroImageDark: "string", homeBundleImage: "string",
-  homePerks: "string", homeShowSale: "bool", homeShowBundle: "bool", homeShowNew: "bool", homeShowRecent: "bool",
+  homePerks: "string", homeShowSale: "bool", homeShowBundle: "bool", homeShowNew: "bool", homeShowRecent: "bool", showBundles: "bool", showLoyalty: "bool",
 };
 
 function coerce(val, type) {

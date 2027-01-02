@@ -54,7 +54,8 @@ require.cache[notifyFile] = {
   id: notifyFile, filename: notifyFile, loaded: true,
   exports: { sendOrderNotifications: (o) => notified.push(o.id) },
 };
-const { mamoWebhookHandler, sweepUnpaidMamoOrders } = require("../routes/payments");
+const payments = require("../routes/payments");
+const { mamoWebhookHandler, sweepUnpaidMamoOrders } = payments;
 const mamo = require("../lib/mamo");
 
 // ── helpers ──────────────────────────────────────────────────────────
@@ -127,6 +128,45 @@ function reset() {
 }
 
 const ENV = { MAMO_API_KEY: "k", MAMO_BASE_URL: undefined, MAMO_WEBHOOK_AUTH_HEADER: AUTH, MAMO_WEBHOOK_SIGNING_SECRET: SIGNING };
+
+// Call a GET/POST route handler from the payments router without a real HTTP server.
+function routeHandler(method, routePath) {
+  const layer = payments.router.stack.find((l) => l.route && l.route.path === routePath && l.route.methods[method]);
+  if (!layer) throw new Error(`no ${method} ${routePath} route`);
+  return layer.route.stack[0].handle;
+}
+function jsonRes() {
+  return { code: 200, body: null, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } };
+}
+
+test("payment.failed then retry: order stays unpaid and checkout reuses the same link", async () => {
+  reset();
+  db.orders.set("ORD-1", order());
+  await withEnv(ENV, async () => {
+    assert.equal(await deliver(EVENT("PAY-1", "payment.failed")), 200);
+    const res = jsonRes();
+    await routeHandler("post", "/checkout")({ body: { orderId: "ORD-1", token: "tok" }, headers: {}, get: () => "" }, res);
+    assert.equal(res.code, 200, "retry must not be refused");
+    assert.equal(res.body.url, "https://pay.mamopay.com/x");
+  });
+  const o = db.orders.get("ORD-1");
+  assert.equal(o.payment.status, "CARD_PENDING");
+  assert.equal(o.status, "NEW");
+  assert.deepEqual(notified, []);
+});
+
+test("success URL opened directly: status endpoint never marks the order paid", async () => {
+  reset();
+  db.orders.set("ORD-1", order());
+  mamoPayments.set("PAY-1", captured());
+  await withEnv(ENV, async () => {
+    const res = jsonRes();
+    await routeHandler("get", "/status/:orderId")({ params: { orderId: "ORD-1" }, query: { t: "tok" } }, res);
+    assert.equal(res.body.paymentStatus, "CARD_PENDING");
+  });
+  assert.equal(db.orders.get("ORD-1").payment.status, "CARD_PENDING");
+  assert.deepEqual(notified, []);
+});
 
 test("paid: a captured payment that matches marks the order PAID once and notifies", async () => {
   reset();
